@@ -660,7 +660,7 @@ Resolves [#2](https://github.com/JLay2026/partsmith/issues/2).
 - **`cad-agent-shim`** — deprecated, archived 2026-06-09.
 
 ### Commit
-[`0a2c238`](https://github.com/JLay2026/partsmith/commit/6fad5dbb181642175962d24295eec80c8eb7d12d)
+[`6fad5db`](https://github.com/JLay2026/partsmith/commit/6fad5dbb181642175962d24295eec80c8eb7d12d)
 
 ---
 
