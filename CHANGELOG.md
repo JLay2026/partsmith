@@ -4,6 +4,17 @@ All notable changes to [JLay2026/partsmith](https://github.com/JLay2026/partsmit
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
 
+## [Unreleased]
+
+Documentation only. No server, dependency or image changes.
+
+### Changed
+- README, ROADMAP and this file describe a generic deployment (Debian
+  and Docker behind an authenticating proxy or MCP gateway) in place of
+  one specific home setup; links to repositories that are not public are
+  gone. README examples use 0.4.5.
+- ROADMAP is current to 0.4.5.
+
 ## [0.4.5] — 2026-11-15
 
 Security rebuild. No server behavior or dependency changes.
@@ -13,8 +24,8 @@ Security rebuild. No server behavior or dependency changes.
   apt and libapt-pkg 3.0.4** (CVE-2026-109518, DSA-6607-1) **and zlib1g
   1:1.3.dfsg+really1.3.1-1+deb13u1** (CVE-2026-76844, CVE-2026-85091,
   DSA-6613-1). The 0.4.4 image, built 2026-11-04, carries the older
-  packages, which fail mcp-factory-host's image gate (weekly scan,
-  2026-11-09). The base image digest and `constraints.txt` are unchanged.
+  packages, which fail the image gate partsmith is deployed behind
+  (weekly scan, 2026-11-09). The base image digest and `constraints.txt` are unchanged.
 
 ### Known
 - libxml2 CVE-2026-6653 (critical) still has no Debian fix (trixie
@@ -29,11 +40,11 @@ dependency changes.
 - **Base image: `python:3.11-slim-trixie` (3.11.17) →
   `python:3.12-slim-trixie` (3.12.16)**, pinned by index digest
   (`b18b261e…`, built 2026-10-28). 3.11.17 carries CVE-2026-115557
-  (critical, CPython), which fails mcp-factory-host's image gate (weekly
+  (critical, CPython), which fails the deploy-side image gate (weekly
   scan, 2026-11-02). Moving to 3.12 rather than 3.11.18 puts partsmith on
-  the same base as unifi-network-mcp, so one digest and one set of CPython
-  advisories cover both; 3.11's security support also ends a year
-  earlier (October 2027).
+  the same base as the servers it is deployed beside, so one digest and
+  one set of CPython advisories cover them all; 3.11's security support
+  also ends a year earlier (October 2027).
 - **`constraints.txt` resolved for CPython 3.12.** The documented
   regenerate command, run for 3.12 without `--upgrade`, keeps all 100
   pins unchanged: every one has a cp312 (or pure-Python) wheel for linux
@@ -136,7 +147,7 @@ Security rebuild. No server behavior changes.
 - **Base image: `python:3.11-slim-bookworm` → `python:3.11-slim-trixie`**
   (Debian 13). The bookworm base carried ten critical CVEs with no
   Debian fix (perl, glibc, sqlite, glib, libxml2) that fail the grype
-  gate partsmith is deployed behind (mcp-factory-host, 2026-10-04 scan).
+  gate partsmith is deployed behind (2026-10-04 scan).
   `libglib2.0-0` is `libglib2.0-0t64` on trixie.
 - **The image no longer ships pip, setuptools or wheel.** They are only
   needed to install, and they carried the `wheel` and setuptools-vendored
@@ -649,7 +660,7 @@ Resolves [#2](https://github.com/JLay2026/partsmith/issues/2).
 - **`cad-agent-shim`** — deprecated, archived 2026-06-09.
 
 ### Commit
-[`6fad5db`](https://github.com/JLay2026/partsmith/commit/6fad5dbb181642175962d24295eec80c8eb7d12d)
+[`0a2c238`](https://github.com/JLay2026/partsmith/commit/6fad5dbb181642175962d24295eec80c8eb7d12d)
 
 ---
 
