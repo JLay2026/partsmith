@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SPDX-FileCopyrightText: 2026 JLay2026
+  SPDX-License-Identifier: MIT
+
+  partsmith mark in one colour (ink #141a21), for watermarks, print and
+  mid-tone grounds. Recolour the fill and stroke together.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="partsmith">
+  <polygon points="128.0,36.4 177.0,64.6 128.0,92.9 79.0,64.6" fill="#141a21" stroke="#141a21" stroke-width="5.0" stroke-linejoin="round"/>
+  <polygon points="73.5,74.2 122.5,102.5 122.5,151.8 92.5,134.4 92.5,220.5 73.5,209.5" fill="#141a21" stroke="#141a21" stroke-width="5.0" stroke-linejoin="round"/>
+  <polygon points="133.5,102.5 182.5,74.2 182.5,123.5 133.5,151.8" fill="#141a21" stroke="#141a21" stroke-width="5.0" stroke-linejoin="round"/>
+</svg>
