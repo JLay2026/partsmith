@@ -12,6 +12,9 @@
 # tag push, main on a run started by hand. A backfilled Release therefore
 # carries the section as main words it today.
 #
+# Only the highest vX.Y.Z tag's Release is marked "latest", so a Release
+# published late for an older tag never takes the mark.
+#
 # It holds no signing identity and builds nothing: its one write is the
 # Release, with the job's own short-lived token. The tag reaches the shell
 # only through an environment variable, and is checked before anything uses it.
@@ -82,4 +85,10 @@ jobs:
             echo
             echo "\`ghcr.io/jlay2026/partsmith:$version\` (linux/amd64), signed keyless with cosign and carrying a signed SPDX SBOM attestation. Pin the version, or the version and digest, and verify with the command in the README."
           } >> notes.md
-          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md
+          # "Latest" goes to the highest version, not to whichever Release was
+          # published last.
+          newest="$(gh api "repos/$GH_REPO/tags" --paginate --jq '.[].name' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+          if [ "$TAG" = "$newest" ]; then latest=--latest; else latest=--latest=false; fi
+          echo "highest tag is $newest; creating $TAG with $latest"
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md "$latest"
