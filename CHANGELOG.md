@@ -6,9 +6,15 @@ this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
 
 ## [Unreleased]
 
-Documentation only. No server, dependency or image changes.
+Documentation and artwork only. No server, dependency or image changes.
 
 ### Changed
+- New logo: a lowercase "p" built from an isometric part, replacing the
+  anvil-and-cube icon, whose detail was lost below 64 px and whose two
+  files used different palettes. `assets/icon.svg` and
+  `assets/icon-flat.svg` keep their paths; `icon-light.svg`,
+  `icon-flat-dark.svg` and `icon-mono.svg` are new. The README header
+  shows the light or dark mark to match the reader's theme.
 - README, ROADMAP and this file describe a generic deployment (Debian
   and Docker behind an authenticating proxy or MCP gateway) in place of
   one specific home setup; links to repositories that are not public are
