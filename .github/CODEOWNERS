@@ -1,0 +1,3 @@
+# Every change needs the maintainer's review. The main ruleset requires
+# code-owner review; this file is what gives that rule an owner.
+*       @JLay2026
