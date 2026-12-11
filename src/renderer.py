@@ -85,7 +85,8 @@ DEFAULT_BASE_COLOR = "#9bb0c9"
 DEFAULT_EDGE_COLOR = "#3a4a5e"
 # Fill color for cut material in cross-sections (v0.3.3). Warmer than
 # the body so a section reads as "this is the cut face" at a glance.
-DEFAULT_SECTION_FILL = "#c98f6b"
+# Matches the logo's ember for light grounds (assets/icon-flat.svg).
+DEFAULT_SECTION_FILL = "#e0702f"
 # Dimension annotation color for engineering drawings (v0.3.4).
 DEFAULT_DIM_COLOR = "#1a1a1a"
 # Light from upper-right-front; normalized below.

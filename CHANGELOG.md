@@ -6,7 +6,8 @@ this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
 
 ## [Unreleased]
 
-Documentation and artwork only. No server, dependency or image changes.
+Documentation, artwork and one render colour. No API or dependency
+changes.
 
 ### Changed
 - New logo: a lowercase "p" built from an isometric part, replacing the
@@ -15,6 +16,9 @@ Documentation and artwork only. No server, dependency or image changes.
   `assets/icon-flat.svg` keep their paths; `icon-light.svg`,
   `icon-flat-dark.svg` and `icon-mono.svg` are new. The README header
   shows the light or dark mark to match the reader's theme.
+- Cross-section fill `#c98f6b` → `#e0702f` (`DEFAULT_SECTION_FILL`), so
+  the cut face in `render_section` matches the logo's ember. Section PNGs
+  change colour; geometry, outlines and response fields do not.
 - README, ROADMAP and this file describe a generic deployment (Debian
   and Docker behind an authenticating proxy or MCP gateway) in place of
   one specific home setup; links to repositories that are not public are
