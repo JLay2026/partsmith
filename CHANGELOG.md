@@ -24,6 +24,9 @@ changes.
   one specific home setup; links to repositories that are not public are
   gone. README examples use 0.4.5.
 - ROADMAP is current to 0.4.5.
+- README and `docs/ARCHITECTURE.md` show the request path as a diagram,
+  light or dark to match the reader's theme, in place of a text sketch.
+  `docs/architecture.py` generates both SVG files.
 
 ## [0.4.5] — 2026-11-15
 
