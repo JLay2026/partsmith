@@ -33,10 +33,10 @@ env:
 
 jobs:
   ci:
-    uses: ./.github/workflows/ci.yml  # self-repository syntax: pinned to the running commit
+    uses: $/.github/workflows/ci.yml  # self-repository syntax: pinned to the running commit
 
   integration:
-    uses: ./.github/workflows/integration.yml
+    uses: $/.github/workflows/integration.yml
 
   publish:
     needs: [ci, integration]
@@ -94,6 +94,6 @@ jobs:
     needs: publish
     permissions:
       contents: write
-    uses: ./.github/workflows/github-release.yml
+    uses: $/.github/workflows/github-release.yml
     with:
       tag: ${{ github.ref_name }}
