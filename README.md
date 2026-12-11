@@ -43,6 +43,13 @@ Everything works identically over REST and MCP — both share the same
 in-process engine, so a model authored via one protocol is visible to
 the other.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.svg">
+  <img alt="Request path: MCP and REST clients reach partsmith only through a perimeter, a reverse proxy or MCP gateway, which authenticates; inside one container and one process, the /mcp/ endpoint and the REST routes call the same CADEngine, which holds models in memory, and the same DesignStore, which keeps versioned source on disk; the engine hands shapes to the renderer, printability, bed_fit, fit_check and plate_export modules; renders are cached in /renders, and exports and designs live in /workspace." src="docs/architecture.svg">
+</picture>
+
+How it is built, and why: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
 ## Install
 
 partsmith runs as a container on Linux (tested on Debian with Docker,
