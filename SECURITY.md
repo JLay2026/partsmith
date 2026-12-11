@@ -1,5 +1,40 @@
 # Security Policy
 
+## Supported versions
+
+Only the latest release is supported. Security fixes ship as a new patch
+release; older images are not rebuilt. Each release is published as
+`ghcr.io/jlay2026/partsmith:X.Y.Z`, signed keyless with cosign and carrying a
+signed SPDX SBOM attestation. Verify it before you deploy it; the command is
+in the [README](README.md#install).
+
+## Reporting a vulnerability
+
+Report privately through a security advisory on this repository:
+https://github.com/JLay2026/partsmith/security/advisories/new
+
+Do not open a public issue. Include the version, how to reproduce the
+problem, and what an attacker gains. This is a one-maintainer project; expect
+an acknowledgement within about a week.
+
+## What counts
+
+partsmith executes Python supplied by the caller. That is its purpose, so
+**code execution by someone who can reach the API is not a vulnerability**
+(see the threat model below). These are:
+
+- escaping the documented boundary from inside it: writing outside
+  `/workspace` and `/renders` through a partsmith code path, path traversal in
+  names or the workspace file route, or reading files through those routes;
+- anything that weakens the container hardening the shipped Dockerfile and
+  compose file promise;
+- a way to make the server authenticate, trust or reach something it should
+  not, including through forwarded headers;
+- problems in the release process: a way to publish an image that is not
+  built from a tagged commit on `main`, or to defeat the signature or SBOM
+  attestation;
+- a vulnerable dependency that is reachable through partsmith's own code.
+
 ## Threat model
 
 `partsmith` exposes endpoints (`POST /model/create` over REST, and the
@@ -23,12 +58,14 @@ last line of defense:
    - Memory and CPU bounded (`mem_limit: 4g`, `cpus: 2.0`)
    - Filesystem writes restricted to `/workspace` and `/renders`
      (typically bind-mounted from host)
-   - No outbound network calls required for normal operation
+   - No outbound network calls required for normal operation, so the
+     container can run on a network with no route out
 3. **The intended deployment** places an authenticating reverse proxy
-   (e.g. Caddy with forward-auth to an identity provider) in front of
-   the container, with the container's port reachable only via that
-   proxy (host-firewall rule or Docker network isolation). The proxy
-   protects both `/` (REST) and `/mcp` (MCP) under the same auth flow.
+   (e.g. Caddy with forward-auth to an identity provider) or an MCP
+   gateway in front of the container, with the container's port
+   reachable only through it (host-firewall rule or Docker network
+   isolation). The proxy protects both `/` (REST) and `/mcp` (MCP)
+   under the same auth flow.
 
 ## What partsmith does NOT do
 
@@ -44,12 +81,18 @@ last line of defense:
   partsmith does not call external APIs (OpenAI, Anthropic, etc.).
   The caller IS the LLM.
 
-## v0.2 notes
+## Transport and file-serving notes
 
 - The MCP transport at `/mcp` inherits the same perimeter trust model
   as the REST layer — anything past your reverse proxy reaches both
   surfaces equally. Both wrap the same `CADEngine` instance so the
   blast radius is identical.
+- DNS-rebinding protection on the MCP transport is disabled, because
+  the server is reached through a proxy's hostname. This is safe only
+  behind the perimeter.
+- The entrypoint trusts `X-Forwarded-*` headers from any source, so
+  that redirects keep the proxy's scheme. This too assumes the port is
+  reachable only from the proxy.
 - The MCP `partsmith_export` tool can return files inline as base64
   (≤ 8 MiB by default) or as a `url_path` the client fetches via
   `GET /workspace/{filename}`. That GET endpoint enforces a strict
@@ -66,8 +109,3 @@ last line of defense:
 If you expose port 8123 directly to a network you do not control,
 treat the container as conceptually equivalent to giving that network
 shell access to a sandbox user on a small VM. Bound risk, but real.
-
-## Reporting a vulnerability
-
-Open a private security advisory on this repository:
-https://github.com/JLay2026/partsmith/security/advisories/new
