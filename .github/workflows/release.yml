@@ -14,8 +14,8 @@
 # The job that holds the signing identity runs no unpinned code: the image is
 # built with the runner's own Docker, every action is pinned by commit (the
 # shared JLay2026/.github actions included, which run inside this job so the
-# certificate names this workflow), and cosign and syft match the
-# mcp-factory-host image gate's.
+# certificate names this workflow), and cosign and syft are pinned by those
+# shared actions.
 #
 # The ghcr.io/jlay2026/partsmith package is public (repo Settings -> Packages).
 
@@ -87,3 +87,13 @@ jobs:
         with:
           ref: ${{ steps.push.outputs.ref }}
           version: ${{ steps.guard.outputs.version }}
+
+  # The Release page, with the CHANGELOG section as its body. A job of its own:
+  # the publish job above holds the signing identity and keeps contents: read.
+  github-release:
+    needs: publish
+    permissions:
+      contents: write
+    uses: ./.github/workflows/github-release.yml
+    with:
+      tag: ${{ github.ref_name }}
