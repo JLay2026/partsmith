@@ -1,0 +1,50 @@
+---
+# SPDX-FileCopyrightText: 2026 JLay2026
+# SPDX-License-Identifier: MIT
+#
+# Static scans that need no build: zizmor over the workflows, gitleaks over
+# the commits a pull request or push adds. Both come from the shared
+# JLay2026/.github actions, pinned by commit; their tools are pinned there
+# (zizmor in a hash-pinned lock, gitleaks by the release asset's SHA-256).
+#
+# Advisory for now (#45): neither job is a required check on main. They become
+# required once both are green on main.
+#
+# Nothing here holds a secret or a write permission.
+
+name: Scan
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scan-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: JLay2026/.github/actions/zizmor@59ea76cf3c476d8ef1cabf39919626900f0102ff  # v1.0.1
+
+  gitleaks:
+    name: gitleaks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # gitleaks scans a commit range
+      - uses: JLay2026/.github/actions/gitleaks@59ea76cf3c476d8ef1cabf39919626900f0102ff  # v1.0.1
