@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" width="960" height="640" role="img" aria-labelledby="t d" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">
+<title id="t">partsmith request path</title>
+<desc id="d">MCP and REST clients reach partsmith only through a perimeter, a reverse proxy or MCP gateway, which authenticates. Inside one container and one process, the MCP endpoint and the REST routes call the same CAD engine, which holds models in memory, and the same design store, which keeps versioned source on disk. The engine feeds the renderer and the printability, bed fit, fit check and plate export modules. Renders are cached in /renders; exports and designs live in /workspace.</desc>
+<defs>
+<marker id="a-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7b8c9f"/></marker>
+<marker id="a-ember" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#e0702f"/></marker>
+</defs>
+<rect x="170" y="16" width="250" height="58" rx="8" fill="#f4f7fa" stroke="#7b8c9f" stroke-width="1.5"/>
+<text x="295.0" y="41.0" font-size="15" font-weight="600" fill="#27323f">MCP client</text>
+<text x="295.0" y="61.0" font-size="12.5" fill="#5d6d7f">Claude and other agents</text>
+<rect x="540" y="16" width="250" height="58" rx="8" fill="#f4f7fa" stroke="#7b8c9f" stroke-width="1.5"/>
+<text x="665.0" y="41.0" font-size="15" font-weight="600" fill="#27323f">REST client</text>
+<text x="665.0" y="61.0" font-size="12.5" fill="#5d6d7f">scripts, curl, other tools</text>
+<line x1="295" y1="74" x2="295" y2="104" stroke="#7b8c9f" stroke-width="1.6" marker-end="url(#a-line)"/>
+<line x1="665" y1="74" x2="665" y2="104" stroke="#7b8c9f" stroke-width="1.6" marker-end="url(#a-line)"/>
+<rect x="110" y="106" width="740" height="62" rx="8" fill="none" stroke="#e0702f" stroke-width="1.8" stroke-dasharray="7 5"/>
+<text x="480" y="132" font-size="15" font-weight="600" fill="#9a4513">Perimeter: reverse proxy or MCP gateway</text>
+<text x="480" y="153" font-size="12.5" fill="#5d6d7f">authenticates and terminates TLS; partsmith itself does neither</text>
+<rect x="60" y="190" width="840" height="330" rx="12" fill="#e9eef4" stroke="#7b8c9f" stroke-width="1.5"/>
+<text x="80" y="214" font-size="13" font-weight="600" fill="#5d6d7f" text-anchor="start">partsmith container: one process, one worker, port 8123</text>
+<line x1="295" y1="168" x2="295" y2="232" stroke="#e0702f" stroke-width="1.6" marker-end="url(#a-ember)"/>
+<line x1="665" y1="168" x2="665" y2="232" stroke="#e0702f" stroke-width="1.6" marker-end="url(#a-ember)"/>
+<rect x="150" y="234" width="290" height="60" rx="8" fill="#f4f7fa" stroke="#7b8c9f" stroke-width="1.5"/>
+<text x="295.0" y="260.0" font-size="15" font-weight="600" fill="#27323f">/mcp/</text>
+<text x="295.0" y="280.0" font-size="12.5" fill="#5d6d7f">FastMCP, Streamable HTTP, 21 tools</text>
+<rect x="520" y="234" width="290" height="60" rx="8" fill="#f4f7fa" stroke="#7b8c9f" stroke-width="1.5"/>
+<text x="665.0" y="260.0" font-size="15" font-weight="600" fill="#27323f">REST routes</text>
+<text x="665.0" y="280.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#5d6d7f">/model /render /export /analyze /design</text>
+<line x1="255" y1="294" x2="255" y2="332" stroke="#7b8c9f" stroke-width="1.6" marker-end="url(#a-line)"/>
+<line x1="360" y1="294" x2="640" y2="332" stroke="#7b8c9f" stroke-width="1.6" marker-end="url(#a-line)"/>
+<line x1="600" y1="294" x2="320" y2="332" stroke="#7b8c9f" stroke-width="1.6" marker-end="url(#a-line)"/>
+<line x1="705" y1="294" x2="705" y2="332" stroke="#7b8c9f" stroke-width="1.6" marker-end="url(#a-line)"/>
+<rect x="150" y="334" width="290" height="62" rx="8" fill="#fdeee3" stroke="#e0702f" stroke-width="1.5"/>
+<text x="295.0" y="361.0" font-size="15" font-weight="600" fill="#9a4513">CADEngine</text>
+<text x="295.0" y="381.0" font-size="12.5" fill="#5d6d7f">runs build123d code; models in memory</text>
+<rect x="520" y="334" width="290" height="62" rx="8" fill="#f4f7fa" stroke="#7b8c9f" stroke-width="1.5"/>
+<text x="665.0" y="361.0" font-size="15" font-weight="600" fill="#27323f">DesignStore</text>
+<text x="665.0" y="381.0" font-size="12.5" fill="#5d6d7f">versioned source, diff</text>
+<rect x="126" y="440" width="132" height="36" rx="18" fill="#ffffff" stroke="#7b8c9f" stroke-width="1.2"/>
+<text x="192.0" y="463" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#27323f">renderer</text>
+<rect x="270" y="440" width="132" height="36" rx="18" fill="#ffffff" stroke="#7b8c9f" stroke-width="1.2"/>
+<text x="336.0" y="463" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#27323f">printability</text>
+<rect x="414" y="440" width="132" height="36" rx="18" fill="#ffffff" stroke="#7b8c9f" stroke-width="1.2"/>
+<text x="480.0" y="463" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#27323f">bed_fit</text>
+<rect x="558" y="440" width="132" height="36" rx="18" fill="#ffffff" stroke="#7b8c9f" stroke-width="1.2"/>
+<text x="624.0" y="463" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#27323f">fit_check</text>
+<rect x="702" y="440" width="132" height="36" rx="18" fill="#ffffff" stroke="#7b8c9f" stroke-width="1.2"/>
+<text x="768.0" y="463" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#27323f">plate_export</text>
+<path d="M295 396 V418 M192 418 H768" fill="none" stroke="#7b8c9f" stroke-width="1.6"/>
+<line x1="192.0" y1="418" x2="192.0" y2="438" stroke="#7b8c9f" stroke-width="1.6" marker-end="url(#a-line)"/>
+<line x1="336.0" y1="418" x2="336.0" y2="438" stroke="#7b8c9f" stroke-width="1.6" marker-end="url(#a-line)"/>
+<line x1="480.0" y1="418" x2="480.0" y2="438" stroke="#7b8c9f" stroke-width="1.6" marker-end="url(#a-line)"/>
+<line x1="624.0" y1="418" x2="624.0" y2="438" stroke="#7b8c9f" stroke-width="1.6" marker-end="url(#a-line)"/>
+<line x1="768.0" y1="418" x2="768.0" y2="438" stroke="#7b8c9f" stroke-width="1.6" marker-end="url(#a-line)"/>
+<text x="306" y="411" font-size="12" fill="#5d6d7f" text-anchor="start">shapes</text>
+<rect x="150" y="560" width="290" height="60" rx="8" fill="#f4f7fa" stroke="#7b8c9f" stroke-width="1.5"/>
+<text x="295.0" y="586.0" font-size="15" font-weight="600" fill="#27323f">/renders</text>
+<text x="295.0" y="606.0" font-size="12.5" fill="#5d6d7f">PNG cache, disposable</text>
+<rect x="520" y="560" width="290" height="60" rx="8" fill="#f4f7fa" stroke="#7b8c9f" stroke-width="1.5"/>
+<text x="665.0" y="586.0" font-size="15" font-weight="600" fill="#27323f">/workspace</text>
+<text x="665.0" y="606.0" font-size="12.5" fill="#5d6d7f">exports and designs/, bind-mounted</text>
+<line x1="192" y1="476" x2="192" y2="558" stroke="#7b8c9f" stroke-width="1.6" marker-end="url(#a-line)"/>
+<line x1="768" y1="476" x2="768" y2="558" stroke="#7b8c9f" stroke-width="1.6" marker-end="url(#a-line)"/>
+<text x="203" y="542" font-size="12" fill="#5d6d7f" text-anchor="start">renders</text>
+<text x="757" y="542" font-size="12" fill="#5d6d7f" text-anchor="end">exports</text>
+<polyline points="810,365 868,365 868,590 812,590" fill="none" stroke="#7b8c9f" stroke-width="1.6" marker-end="url(#a-line)"/>
+<text x="858" y="541" font-size="12" fill="#5d6d7f" text-anchor="end">designs</text>
+</svg>
