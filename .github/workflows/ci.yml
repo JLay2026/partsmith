@@ -33,7 +33,22 @@ jobs:
         uses: JLay2026/.github/actions/python-tools@59ea76cf3c476d8ef1cabf39919626900f0102ff  # v1.0.1
       - env:
           BIN: ${{ steps.tools.outputs.bin }}
-        run: '"$BIN/ruff" check --output-format=github src/ tests/'
+        run: '"$BIN/ruff" check --output-format=github src/ tests/ docs/'
+
+  diagram:
+    name: diagram is current
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The committed SVG files are what docs/architecture.py generates
+        # Standard library only, so the runner's own python3 is enough.
+        run: |
+          python3 docs/architecture.py
+          git diff --exit-code -- docs/ \
+            || { echo "docs/architecture*.svg are stale: run python docs/architecture.py and commit" >&2; exit 1; }
 
   pytest:
     name: pytest (lightweight)
@@ -45,7 +60,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.12'
       - name: Install minimal test deps
         # Only stdlib + pytest + fastapi/pydantic for the REST schema test.
         # Tests that need build123d / trimesh / matplotlib run in the
