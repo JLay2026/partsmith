@@ -5,8 +5,12 @@
 # Publishes the GitHub Release for a vX.Y.Z tag, with that version's
 # CHANGELOG.md section as the body. release.yml calls it after the image is
 # pushed, signed and verified, so a Release page exists only for a tag whose
-# image shipped. It can also be started by hand for a tag that has no Release
-# (0.4.3 to 0.4.5 were tagged before this workflow existed).
+# image shipped. It can also be started by hand, from main, for a tag that has
+# no Release (0.4.3 to 0.4.5 were tagged before this workflow existed).
+#
+# CHANGELOG.md is read from the ref the run started on: the tagged commit on a
+# tag push, main on a run started by hand. A backfilled Release therefore
+# carries the section as main words it today.
 #
 # It holds no signing identity and builds nothing: its one write is the
 # Release, with the job's own short-lived token. The tag reaches the shell
@@ -48,7 +52,6 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
 
       - name: Notes from CHANGELOG.md, then the Release
@@ -70,7 +73,7 @@ jobs:
             on { print }
           ' CHANGELOG.md | sed -e :a -e '/^[[:space:]]*\(---\)\{0,1\}[[:space:]]*$/{$d;N;ba' -e '}' > notes.md
           if ! grep -q '[^[:space:]]' notes.md; then
-            echo "CHANGELOG.md at $TAG has no section for $version" >&2
+            echo "CHANGELOG.md has no section for $version" >&2
             exit 1
           fi
           {
