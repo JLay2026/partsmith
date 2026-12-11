@@ -6,12 +6,11 @@
   partsmith app icon — "forging a digital part": an ember-hot isometric
   part (with parametric node vertices) being forged above an anvil, on a
   slate ground. Palette reuses the renderer's blue-grey body plus the
-  cross-section ember accent (#c98f6b). Rounded-square tile for the
-  ZimaOS dashboard + favicon. See assets/icon-flat.svg for the
+  cross-section ember accent (#c98f6b). Rounded-square tile for app
+  dashboards and favicons. See assets/icon-flat.svg for the
   background-less variant (README / in-app).
 
-  Rendered at 256x256; scales cleanly. Used by zimaboard-services
-  ZimaOS Custom Install (x-casaos.icon).
+  Rendered at 256x256; scales cleanly.
 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="partsmith — forging a digital part">
   <defs>
