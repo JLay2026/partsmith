@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="assets/icon-flat.svg" alt="partsmith" width="112" height="112">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/icon-flat-dark.svg">
+    <img src="assets/icon-flat.svg" alt="partsmith" width="112" height="112">
+  </picture>
 </p>
 
 # partsmith
