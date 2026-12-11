@@ -87,3 +87,13 @@ jobs:
         with:
           ref: ${{ steps.push.outputs.ref }}
           version: ${{ steps.guard.outputs.version }}
+
+  # The Release page, with the CHANGELOG section as its body. A job of its own:
+  # the publish job above holds the signing identity and keeps contents: read.
+  github-release:
+    needs: publish
+    permissions:
+      contents: write
+    uses: ./.github/workflows/github-release.yml
+    with:
+      tag: ${{ github.ref_name }}

@@ -1,0 +1,82 @@
+---
+# SPDX-FileCopyrightText: 2026 JLay2026
+# SPDX-License-Identifier: MIT
+#
+# Publishes the GitHub Release for a vX.Y.Z tag, with that version's
+# CHANGELOG.md section as the body. release.yml calls it after the image is
+# pushed, signed and verified, so a Release page exists only for a tag whose
+# image shipped. It can also be started by hand for a tag that has no Release
+# (0.4.3 to 0.4.5 were tagged before this workflow existed).
+#
+# It holds no signing identity and builds nothing: its one write is the
+# Release, with the job's own short-lived token. The tag reaches the shell
+# only through an environment variable, and is checked before anything uses it.
+
+name: GitHub Release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The vX.Y.Z tag to publish a Release for
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing vX.Y.Z tag that has no GitHub Release
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Publish the Release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: The tag is vX.Y.Z
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          printf '%s\n' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+            || { echo "not a vX.Y.Z tag: $TAG" >&2; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+
+      - name: Notes from CHANGELOG.md, then the Release
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${TAG#v}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; nothing to do"
+            exit 0
+          fi
+          # The section between "## [X.Y.Z]" and the next "## [", without the
+          # trailing rule some older sections end with.
+          awk -v head="## [$version]" '
+            index($0, head) == 1 { on = 1; next }
+            on && index($0, "## [") == 1 { exit }
+            on { print }
+          ' CHANGELOG.md | sed -e :a -e '/^[[:space:]]*\(---\)\{0,1\}[[:space:]]*$/{$d;N;ba' -e '}' > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "CHANGELOG.md at $TAG has no section for $version" >&2
+            exit 1
+          fi
+          {
+            echo
+            echo "## Image"
+            echo
+            echo "\`ghcr.io/jlay2026/partsmith:$version\` (linux/amd64), signed keyless with cosign and carrying a signed SPDX SBOM attestation. Pin the version, or the version and digest, and verify with the command in the README."
+          } >> notes.md
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md
