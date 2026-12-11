@@ -4,16 +4,15 @@ Strategic direction for [JLay2026/partsmith](https://github.com/JLay2026/partsmi
 For past releases see [`CHANGELOG.md`](CHANGELOG.md). For tactical work in
 flight see [the issues tracker](https://github.com/JLay2026/partsmith/issues).
 
-**Last updated:** 2026-10-05 (v0.4.2: the image applies Debian security
-updates at build time. 2026-10-04: v0.4.1 security rebuild released: Debian 13
-base, no packaging toolchain in the image. The cookbook (#4) is closed as
-no longer planned. 2026-10-03: v0.4.0 released from main. 2026-09-28: 0.3.7
-was never tagged; its work folds into **v0.4.0** with release
-hardening — dependency lock file, REST/MCP parity fixes. Real usage Jun–Sep (rug_hanger, vise_hanger v2–v8,
-mms_mount v3–v6, sw2 rack tray/wing/bar) showed what hurts: bed fit,
-the Bambu 3MF handoff, and — new in September — **multi-part designs
-that must mate** (third project with mating parts). Theme 3 stays ahead
-of #14; pre-slice time/material/overhang analysis stays in backlog.)
+**Last updated:** 2026-12-11 (current to v0.4.5. Since v0.4.0 every
+release has been a security rebuild or release-process hardening:
+0.4.1 Debian 13 base, 0.4.2 Debian updates at build, 0.4.3 Pillow 13,
+base by digest and signed releases, 0.4.4 Python 3.12, 0.4.5 apt and
+zlib fixes. No server behavior has changed since v0.4.0. Real usage
+Jun–Sep (rug_hanger, vise_hanger v2–v8, mms_mount v3–v6, sw2 rack
+tray/wing/bar) showed what hurts: bed fit, the Bambu 3MF handoff, and
+**multi-part designs that must mate**. Theme 3 stayed ahead of #14;
+pre-slice time/material/overhang analysis stays in backlog.)
 
 ---
 
@@ -24,16 +23,16 @@ of #14; pre-slice time/material/overhang analysis stays in backlog.)
 | Theme 1 — Author ergonomics | ✅ Complete (#1, #2, #3 shipped; #4 cookbook closed, not planned) |
 | Theme 2 — Output fidelity      | 🟡 Paused (cross-section v0.2.6 + fill/deltas v0.3.3 + drawings v0.3.4 shipped; #14 review renderer → v0.5.0) |
 | Theme 3 — Print workflow       | 🟡 Core shipped (bed-fit, assembly fit check, multi-part plate 3MF in v0.4.0); pre-slice analysis in backlog, Bambu Connect v0.6+ |
-| Theme 4 — Validated quality | ✅ Complete (#5 integration suite v0.3.1+v0.3.2; #18 verifiable delivery v0.3.5; #20 opt-in preview v0.3.6; locked deps + REST parity tests v0.4.0) |
-| Theme 5 — Operational (deploy) | ✅ ZimaOS Custom Install live; nut/ retrofit backlog |
+| Theme 4 — Validated quality | ✅ Complete (#5 integration suite v0.3.1+v0.3.2; #18 verifiable delivery v0.3.5; #20 opt-in preview v0.3.6; locked deps + REST parity tests v0.4.0; every render path in CI v0.4.3) |
+| Theme 5 — Distribution | ✅ Signed, SBOM-attested image on every tag (v0.4.3); standalone desktop install under discussion (#38) |
 
 ---
 
 ## Design principles (preserved across the roadmap)
 
 - **Small over capable.** Every feature has to justify its line count.
-  The whole server is ~1,400 LOC and we'd like to keep it small enough
-  that a new contributor can read it in an afternoon.
+  The whole server is about 3,900 lines and we'd like to keep it small
+  enough that a new contributor can read it in an afternoon.
 - **Perimeter is the security boundary.** No in-app auth, no sandboxing
   theatre, no multi-tenant. See [`SECURITY.md`](SECURITY.md).
 - **REST + MCP parity.** What works on one works on the other; both
@@ -42,11 +41,8 @@ of #14; pre-slice time/material/overhang analysis stays in backlog.)
 - **Deployment is part of the product.** Bugs that only appear behind
   a real reverse proxy with a real client (see CHANGELOG v0.2.x) are
   bugs we own. The v0.3.1 integration suite now catches them in CI.
-- **Reuse the platform's native patterns.** ZimaOS provides Custom
-  Install + x-casaos; we use it natively rather than inventing a
-  parallel install flow.
 - **Audit the design store before planning.** The Sept 2026 re-sequence
-  came from `partsmith_list_designs` on the live box, not from the
+  came from `partsmith_list_designs` on a live server, not from the
   issue tracker. It also revealed that every July iteration was saved
   as a new name (`vise_hanger_v2`…`_v8`) so `diff_designs` never ran —
   a tool-description problem, fixed in v0.4.0.
@@ -54,6 +50,9 @@ of #14; pre-slice time/material/overhang analysis stays in backlog.)
   `constraints.txt`; dependency upgrades are a deliberate, tested
   change, never a side effect of rebuilding `:latest` (lesson from the
   Sept 2026 mcp 2.x break).
+- **Releases are verifiable.** Every tag publishes an image signed by
+  the release workflow, with an SBOM attestation; consumers pin a
+  version and digest (v0.4.3).
 - **Earn the feature with real demand.** New patterns (helpers,
   cookbook entries) get added when a real design has demanded them
   twice, not on speculation. See the cookbook (#4, closed 2026-10-04 as
@@ -102,11 +101,11 @@ when starting the renderer swap or feature callouts.
 
 ---
 
-## Theme 3 — Print workflow integration (closes the loop to the X1C) 🟡
+## Theme 3 — Print workflow integration (closes the loop to the printer) 🟡
 
 partsmith's job ends at the STL. Shrink the gap between "STL exists"
-and "X1C is printing it." **Re-scoped 2026-09-07 from the July prints:**
-the two things that actually cost iterations were bed size
+and "the printer is printing it." **Re-scoped 2026-09-07 from the July
+prints:** the two things that actually cost iterations were bed size
 (vise_hanger v4 → v4.1 existed only to shrink 260 → 250 mm) and the
 Bambu Studio handoff. Time/material/overhang estimates did not.
 **Added 2026-09-28:** three projects now have parts that must mate
@@ -156,27 +155,30 @@ capped, killing the last unbounded inline payload.
   (`include_preview`, default off), downscaled + capped when requested
 - v0.4.0: image installs from locked `constraints.txt`;
   `test_rest_parity.py` guards REST behavior for the v0.4.0 additions
+- v0.4.3: `test_renders.py` runs every render path through MCP; the
+  integration workflow asserts the image reports the packaged version
+
+**Open:** the CI test tooling is not yet hash-pinned, and the
+pip-audit, zizmor and gitleaks jobs are not yet adopted.
 
 ---
 
-## Theme 5 — Operational (deployment ergonomics) ✅
+## Theme 5 — Distribution (how people get and run it) ✅
 
-User-facing deploy story. Native ZimaOS Custom Install (env vars as
-GUI form fields, install/update via dashboard) replaced the CLI gitops
-flow that caused real friction. **Live on Box A as of 2026-06-09/10.**
+A published, verifiable image and a deploy story anyone can follow.
 
 | Item | Where it lives | Status |
 |---|---|---|
-| ZimaOS Custom Install (x-casaos compose) for partsmith | [zimaboard-services](https://github.com/JLay2026/zimaboard-services) PRs #6→#9 | ✅ Live; install verified on Box A |
-| GHCR image publishing (release.yml) | this repo `.github/workflows/release.yml` | ✅ Shipped; `ghcr.io/jlay2026/partsmith` public |
-| Docs rewrite — GUI install primary, CLI fallback | zimaboard-services PR #10 | ✅ Shipped |
-| Placeholder partsmith icon (SVG, isometric cube) | [`assets/icon.svg`](assets/icon.svg) | ✅ Shipped 2026-06-09 |
-| nut/ retrofit to same x-casaos pattern | zimaboard-services | ⬜ Backlog |
+| GHCR image publishing | `.github/workflows/release.yml` | ✅ Shipped; `ghcr.io/jlay2026/partsmith` public |
+| Signed releases — cosign keyless signature + SPDX SBOM attestation; tags only, no `latest` | `.github/workflows/release.yml` | ✅ Shipped v0.4.3 |
+| Compose deploy on Debian + Docker, behind a proxy or MCP gateway | [`README.md`](README.md) | ✅ Documented |
+| Icon (SVG) | [`assets/icon.svg`](assets/icon.svg) | ✅ Shipped 2026-06-09 |
+| [#38](https://github.com/JLay2026/partsmith/issues/38) Standalone Windows install for people new to Claude | — | ⬜ Under discussion — stdio bundle vs Docker-wrapping installer |
 
-**Hard-won deploy lessons** (see zimaboard-services + CHANGELOG):
-ZimaOS Custom Install rejects `${VAR:-default}` substitution in
-volumes/env/ports — hardcode values; `build:` not supported — use a
-published `image:`.
+**Hard-won deploy lessons** (see CHANGELOG): pre-create the bind mounts
+as uid 1000; some app-store style installers reject `${VAR:-default}`
+substitution and `build:` in compose files, so the documented compose
+file hardcodes values and uses the published `image:`.
 
 ---
 
@@ -188,7 +190,6 @@ v0.2.5  ✅ Theme 1 #1 — partsmith_helpers library
 v0.2.6  ✅ Theme 2 #8 — cross-section renderer
 v0.2.7  ✅ Theme 1 #3 — versioned designs + diff
 v0.3.1  ✅ Theme 4 #5 — pytest CI + integration framework
-        ✅ Theme 5    — ZimaOS Custom Install (zimaboard-services)
 v0.3.2  ✅ Theme 4 #5 — integration suite completed (mcp_tools, caddy_compat)
 v0.3.3  ✅ Theme 2 #13 — cross-section fill + topology deltas
 v0.3.4  ✅ Theme 2 #12 — dimensioned drawings
@@ -204,14 +205,20 @@ v0.4.1  ✅ security rebuild — Debian 13 (trixie) base; pip/setuptools/
           wheel removed from the image (cookbook #4 closed, not planned)
 v0.4.2  ✅ security rebuild — Debian security updates applied at build
           time (libpcre2 fix)
+v0.4.3  ✅ security + release hardening — Pillow 13, certifi, base by
+          digest, signed and SBOM-attested releases, actions pinned by
+          commit, every render path in CI
+v0.4.4  ✅ security — Python 3.12 base
+v0.4.5  ✅ security rebuild — Debian apt and zlib fixes
 ---- you are here ----
 v0.5.0  — Theme 2 #14 review-grade renderer (diagnostics JSON, contact
           sheet, matplotlib legibility; PyVista gate intact)
 v0.6+   — Bambu Connect or whatever real workloads surface
 backlog — pre-slice time/material/overhang analysis; drawing feature
-          callouts; nut/ retrofit; migrate to mcp 2.x SDK (FastMCP ->
-          MCPServer, transport API changes; integration suite covers
-          the surface)
+          callouts; hash-pinned CI tooling with pip-audit, zizmor and
+          gitleaks; migrate to mcp 2.x SDK (FastMCP -> MCPServer,
+          transport API changes; integration suite covers the surface);
+          standalone desktop install (#38, undecided)
 v1.0    — when partsmith has been used in earnest for 6 months and
           no longer surfaces sharp edges
 ```
@@ -220,7 +227,7 @@ v1.0    — when partsmith has been used in earnest for 6 months and
 
 ## What's NOT on the roadmap (scope boundary)
 
-- ❌ **Multi-tenant / user accounts** — single user, single homelab.
+- ❌ **Multi-tenant / user accounts** — single user per deployment.
   Add auth at the perimeter if needs change.
 - ❌ **Cloud-hosted partsmith.com** — local-first. If others want it,
   they self-host.
@@ -234,28 +241,10 @@ v1.0    — when partsmith has been used in earnest for 6 months and
 
 ---
 
-## Related work (sibling repos)
-
-partsmith is one piece of a larger personal homelab stack. Roadmap-
-adjacent work lives in sibling repos:
-
-- **[JLay2026/zimaboard-services](https://github.com/JLay2026/zimaboard-services)**
-  — the deploy harness. ZimaOS Custom Install pattern shipped (PRs
-  #6→#9 + docs #10); nut/ retrofit is the remaining backlog item.
-- **[JLay2026/nanoclaw-zimaos](https://github.com/JLay2026/nanoclaw-zimaos)**
-  — Caddy frontend for `cad.lan.denkhaus.io` and other LAN/Tailscale
-  vhosts.
-- **[JLay2026/racknas-services](https://github.com/JLay2026/racknas-services)**
-  — historical: hosted the Authentik integration that fronted
-  partsmith until 2026-06-09. Now SUPERSEDED for the cad vhost; the
-  runbook is preserved for any future browser-only app.
-
----
-
 ## How to contribute
 
-This is a personal homelab project, not a commercial product. That
-said:
+partsmith is a small project with one maintainer. Contributions are
+welcome within the design principles above:
 
 - **Found a bug?** Open an issue with a reproducible test case (a
   curl command or build123d snippet that triggers it).
@@ -265,7 +254,7 @@ said:
 - **Want a feature NOT on the roadmap?** That's what "What's NOT on
   the roadmap" is for. If you really need it, fork — partsmith is MIT
   and the codebase is small enough to maintain a fork.
-- **PRs welcome** for any open issue. The v0.3.1 integration suite runs
+- **PRs welcome** for any open issue. The integration suite runs
   automatically on every PR; keep it green.
 
 ## Versioning
@@ -276,8 +265,8 @@ Semver-ish, lower-than-1.0 conventions:
   milestone).
 - **MINOR** bumps for new themes / endpoints / breaking changes to
   REST or MCP contracts.
-- **PATCH** bumps for bug fixes, deploy-time discoveries, doc-only
-  changes that affect users.
+- **PATCH** bumps for bug fixes, security rebuilds, deploy-time
+  discoveries, doc-only changes that affect users.
 
 Version lives in:
 - `src/__init__.py` (`__version__`)

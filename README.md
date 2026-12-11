@@ -11,9 +11,9 @@ LLM client like Claude can design real, printable 3D parts by writing
 build123d Python — then render, measure, validate, version, and export
 them, all over a single HTTP surface.
 
-It's headless, single-file-simple, and designed to live on a small
-Linux host behind an authenticating reverse proxy. The container does
-no authentication itself — the perimeter is the security boundary (see
+It's headless, small, and designed to live on a Linux host behind an
+authenticating reverse proxy. The container does no authentication
+itself — the perimeter is the security boundary (see
 [`SECURITY.md`](SECURITY.md)).
 
 ## What it does
@@ -42,47 +42,72 @@ the other.
 
 ## Install
 
-### Option A — ZimaOS Custom Install (recommended for homelab)
-
-partsmith ships a `docker-compose.yml` with `x-casaos` metadata in
-[**JLay2026/zimaboard-services**](https://github.com/JLay2026/zimaboard-services/tree/main/partsmith).
-Paste it into the ZimaOS dashboard's Custom Install, fill the form,
-click Install. See
-[`docs/partsmith-setup.md`](https://github.com/JLay2026/zimaboard-services/blob/main/docs/partsmith-setup.md)
-there for the full walkthrough (including the one-time bind-mount chown
-step).
-
-### Option B — `docker run` from the published image
-
-Every `vX.Y.Z` tag publishes `ghcr.io/jlay2026/partsmith:X.Y.Z` (linux/amd64),
-signed keyless with cosign (GitHub OIDC) and carrying a signed SPDX SBOM
-attestation. There is no `latest` tag since 0.4.3: pin a version, or a
-version and digest. Verify a pull with
+partsmith runs as a container on Linux (tested on Debian with Docker,
+linux/amd64). Every `vX.Y.Z` tag publishes
+`ghcr.io/jlay2026/partsmith:X.Y.Z`, signed keyless with cosign (GitHub
+OIDC) and carrying a signed SPDX SBOM attestation. There is no `latest`
+tag since 0.4.3: pin a version, or a version and digest. Verify a pull
+with
 
 ```bash
 cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-identity-regexp '^https://github\.com/JLay2026/partsmith/\.github/workflows/release\.yml@refs/tags/v' \
-  ghcr.io/jlay2026/partsmith:0.4.3
+  ghcr.io/jlay2026/partsmith:0.4.5
 ```
 
+Available tags: <https://github.com/JLay2026/partsmith/pkgs/container/partsmith>.
+
+Whichever option you use, pre-create the two bind-mount directories as
+uid 1000 (the container's user). Skipping this makes every export and
+render return a permission-denied 500.
 
 ```bash
-# Pre-create bind-mount dirs as uid 1000 (the container's user).
-# Skipping this makes every export/render return a permission-denied 500.
 sudo mkdir -p /srv/partsmith/workspace /srv/partsmith/renders
 sudo chown -R 1000:1000 /srv/partsmith/workspace /srv/partsmith/renders
+```
 
+### Option A — Docker Compose (recommended)
+
+```yaml
+services:
+  partsmith:
+    image: ghcr.io/jlay2026/partsmith:0.4.5
+    container_name: partsmith
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8123:8123"   # loopback only: partsmith does no authentication
+    volumes:
+      - /srv/partsmith/workspace:/workspace
+      - /srv/partsmith/renders:/renders
+    mem_limit: 4g
+    cpus: 2.0
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - ALL
+```
+
+```bash
+docker compose up -d
+curl http://127.0.0.1:8123/health
+# {"status":"ok","version":"0.4.5"}
+```
+
+Then put an authenticating reverse proxy in front of it (see
+[Deploy](#deploy)).
+
+### Option B — `docker run`
+
+```bash
 docker run -d --name partsmith \
   -p 127.0.0.1:8123:8123 \
   -v /srv/partsmith/workspace:/workspace \
   -v /srv/partsmith/renders:/renders \
-  ghcr.io/jlay2026/partsmith:0.4.3
+  ghcr.io/jlay2026/partsmith:0.4.5
 
 curl http://127.0.0.1:8123/health
-# {"status":"ok","version":"0.4.3"}
+# {"status":"ok","version":"0.4.5"}
 ```
-
-Available tags: <https://github.com/JLay2026/partsmith/pkgs/container/partsmith>.
 
 ### Option C — local dev (build from source)
 
@@ -258,9 +283,9 @@ with the same auth headers.
   store. Use `save_design` to persist anything you want to keep.
 - **Cross-protocol state is shared** — REST and MCP wrap the same
   `CADEngine`.
-- **Single uvicorn worker by default** — concurrent renders serialize.
-  Fine for single-user; add `--workers N` in `entrypoint.sh` for
-  parallelism (~+500 MB resident per worker).
+- **Single uvicorn worker** — concurrent renders serialize, and the
+  model registry is process memory, so a second worker would hold a
+  different set of models. Fine for single-user.
 - **Bind-mount perms** — the container runs as uid 1000; `workspace/`
   and `renders/` must be writable by that uid. v0.1.3+ surfaces perm
   failures as a 500 naming the exact path + expected uid.
@@ -281,23 +306,35 @@ Two GitHub Actions workflows run on every PR + push to main:
 
   ```bash
   docker run -d --rm -p 127.0.0.1:8123:8123 --name p-test \
-    ghcr.io/jlay2026/partsmith:0.4.3
+    ghcr.io/jlay2026/partsmith:0.4.5
   PARTSMITH_URL=http://127.0.0.1:8123 pytest tests/integration/ -v
   docker stop p-test
   ```
 
 ## Deploy
 
-The production deploy lives in
-[**JLay2026/zimaboard-services**](https://github.com/JLay2026/zimaboard-services)
-(`partsmith/docker-compose.yml` + `docs/partsmith-setup.md`), fronted
-by Caddy with LAN/Tailscale-only matchers. partsmith is reached at
-`https://cad.<your-internal-domain>/` and its MCP endpoint at
-`/mcp/`. The container itself is loopback-bound; all external access
-goes through the proxy perimeter.
+Keep the container's port on loopback or a private Docker network, and
+put something that authenticates in front of it. Two patterns work:
+
+- **A reverse proxy** (Caddy, nginx, Traefik) that terminates TLS,
+  authenticates, and forwards both `/` (REST) and `/mcp/` (MCP) to port
+  8123. The entrypoint already trusts `X-Forwarded-*` headers, so
+  redirects keep the `https` scheme. Restrict the proxy to the networks
+  you trust.
+- **An MCP gateway** that registers `http://partsmith:8123/mcp/` as an
+  upstream server and issues its own client tokens. partsmith needs no
+  outbound network access, so it can sit on an internal Docker network
+  with no route out. A gateway that pins images by digest can verify
+  each release with the `cosign verify` command above before deploying
+  it.
+
+Either way, never publish port 8123 to a network you do not control:
+anyone who can reach it can run Python in the container. See
+[`SECURITY.md`](SECURITY.md).
 
 ## Project docs
 
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — how the server is built, and the decisions behind it
 - [`ROADMAP.md`](ROADMAP.md) — themes, status, release sequence
 - [`CHANGELOG.md`](CHANGELOG.md) — every release with the "why"
 - [`SECURITY.md`](SECURITY.md) — threat model ("perimeter is the boundary")
@@ -308,11 +345,11 @@ goes through the proxy perimeter.
 There were a few existing build123d-MCP wrappers when this started. We
 shipped a new one because (a) the most prominent existing project had
 a `SyntaxError` sitting in its main file for four months with nobody
-noticing, and (b) the wrapped surface is small enough (~1,400 LOC) that
-owning it outright is cheaper than maintaining a patched fork. The
-project follows a "small over capable" principle — every feature has
-to justify its line count, and new patterns get added when a real
-design has demanded them, not on speculation.
+noticing, and (b) the wrapped surface is small enough (under 4,000
+lines) that owning it outright is cheaper than maintaining a patched
+fork. The project follows a "small over capable" principle — every
+feature has to justify its line count, and new patterns get added when
+a real design has demanded them, not on speculation.
 
 See [`NOTICE.md`](NOTICE.md) for credit to prior work.
 
