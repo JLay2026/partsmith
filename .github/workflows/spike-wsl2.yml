@@ -1,0 +1,65 @@
+---
+# SPDX-FileCopyrightText: 2026 JLay2026
+# SPDX-License-Identifier: MIT
+#
+# SPIKE (#38), not for merge: build partsmith as a WSL2 distro file system and
+# prove the stdio server works from it. Runs only on spike/** branches, holds
+# no secret and no write permission, and publishes nothing but a workflow
+# artifact.
+
+name: Spike WSL2
+
+on:
+  push:
+    branches: ['spike/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spike-wsl2-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rootfs:
+    name: WSL2 rootfs and stdio smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the image from this branch
+        run: docker build -t partsmith:spike .
+
+      - name: Add wsl.conf and the launcher
+        run: |
+          # Files pushed through the API arrive without the executable bit.
+          chmod 755 spike/wsl2/partsmith-stdio
+          docker create --name rootfs partsmith:spike
+          docker cp spike/wsl2/wsl.conf rootfs:/etc/wsl.conf
+          docker cp spike/wsl2/partsmith-stdio rootfs:/usr/local/bin/partsmith-stdio
+          docker commit rootfs partsmith:spike-wsl
+
+      - name: stdio smoke test, with the image's ENV cleared as WSL will have it
+        run: |
+          python3 spike/wsl2/smoke.py -- \
+            docker run -i --rm --network none --entrypoint /usr/bin/env partsmith:spike-wsl \
+              -i HOME=/home/app PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+              /usr/local/bin/partsmith-stdio
+
+      - name: Export the file system
+        run: |
+          mkdir out
+          docker export rootfs -o out/partsmith-wsl2-rootfs.tar
+          cp spike/wsl2/install.ps1 spike/wsl2/README.md out/
+          ls -l out
+          tar -tf out/partsmith-wsl2-rootfs.tar | grep -E '^(etc/wsl.conf|usr/local/bin/partsmith-stdio)$'
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: partsmith-wsl2-spike
+          path: out/
+          retention-days: 14
+          if-no-files-found: error

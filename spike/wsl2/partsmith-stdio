@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPIKE (#38). Installed in the distro at /usr/local/bin/partsmith-stdio.
+# A WSL distro made with `docker export` keeps the image's files but not its
+# ENV settings, so they are set here.
+export MPLBACKEND=Agg
+export MPLCONFIGDIR=/tmp/matplotlib
+export PYTHONUNBUFFERED=1
+export PYTHONDONTWRITEBYTECODE=1
+export PARTSMITH_WORKSPACE=/workspace
+export PARTSMITH_RENDERS=/renders
+cd /app || exit 1
+exec /usr/local/bin/python -m src.stdio_main
