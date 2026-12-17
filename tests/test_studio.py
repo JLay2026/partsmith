@@ -84,7 +84,7 @@ def test_old_versions_rebuild_with_their_own_values(studio):
     studio.run("result = vars.printers.h2s.w", "chute", save=True)
     out = studio.set_vars("chute", "printers", {"h2s": {"w": 70}}, rebuild=False)
     assert out["affects_latest"] == ["printers.h2s.w"] and "rebuilt" not in out
-    shape, meta, _ = studio.build_version("chute", 1)
+    shape, meta, _, _ = studio.build_version("chute", 1)
     assert shape == 62  # pinned to what v1 was made with
 
     assert studio.designs()[0]["stale_vars"] == ["printers.h2s.w"]
@@ -134,3 +134,32 @@ def test_thumbnails_are_stored_per_version(studio):
     studio.run("result = 2", "box", save=True)  # v2 has no thumbnail yet
     with pytest.raises(FileNotFoundError):
         studio.thumbnail("box")
+
+    # Deleting forgets them: a new "box" doesn't show the old picture.
+    studio.forget("box", 2)
+    assert studio.thumbnail("box", 1) == png
+    studio.store.delete("box")
+    studio.forget("box")
+    assert not (studio.cache_dir / "box").exists()
+    studio.run("result = 1", "box", save=True)
+    with pytest.raises(FileNotFoundError):
+        studio.thumbnail("box", 1)
+
+
+def test_comment_faces_resolve_within_their_part():
+    from src.studio import _face_of
+
+    mesh = {
+        "faces": [{"n": "body0"}, {"n": "body1"}, {"n": "lid0"}, {"n": "lid1"}],
+        "parts": [
+            {"name": "body", "face_start": 0, "face_count": 2},
+            {"name": "lid", "face_start": 2, "face_count": 2},
+        ],
+    }
+    assert _face_of(mesh, "lid", 1) == {"n": "lid1"}
+    assert _face_of(mesh, "body", 0) == {"n": "body0"}
+    assert _face_of(mesh, "lid", 2) is None  # past the part's own faces
+    assert _face_of(mesh, "nope", 0) is None
+    # A single shape (or a thread from before parts): the plain index.
+    assert _face_of(mesh, None, 3) == {"n": "lid1"}
+    assert _face_of({"faces": [{"n": 0}]}, None, 0) == {"n": 0}

@@ -36,6 +36,10 @@ UNSAVED_NAMES = frozenset(("default",))
 # requests of the GIL.
 _DERIVE_LOCK = threading.Lock()
 
+# Bumped when the mesh payload changes shape (2: per-part ranges), so
+# cached meshes and thumbnails are made again.
+MESH_FORMAT = 2
+
 
 def autosave_default() -> bool:
     return os.environ.get("PARTSMITH_AUTOSAVE", "0").strip().lower() in ("1", "true", "yes", "on")
@@ -154,14 +158,20 @@ class Studio:
         )
         result["version"] = meta.version
         result["saved"] = True
-        shape = getattr(self.engine.models.get(name), "shape", None)
+        state = self.engine.models.get(name)
+        shape = getattr(state, "shape", None)
         if shape is not None:
             threading.Thread(
-                target=self._warm, args=(name, meta.version, variant, shape), daemon=True
+                target=self._warm,
+                args=(name, meta.version, variant, shape, getattr(state, "parts", None)),
+                daemon=True,
             ).start()
         return result
 
-    def _warm(self, name: str, version: int, variant: Optional[str], shape: Any) -> None:
+    def _warm(
+        self, name: str, version: int, variant: Optional[str], shape: Any,
+        parts: Optional[list] = None,
+    ) -> None:
         """Cache a new version's mesh from the shape the build just made,
         after the response, so the studio never rebuilds it."""
         try:
@@ -171,7 +181,7 @@ class Studio:
             with _DERIVE_LOCK:
                 mesh_path = self._cache(name, f"v{version}-{key}.mesh.json")
                 if not mesh_path.exists():
-                    payload = shape_mesh(shape)
+                    payload = shape_mesh(shape, parts)
                     payload.update(name=name, version=version, variant=variant)
                     mesh_path.write_text(json.dumps(payload), encoding="utf-8")
         except Exception:  # a cache miss later is fine; never fail a build over it
@@ -191,7 +201,9 @@ class Studio:
         code, meta = self.store.load(name, version=version)
         pinned, variant = self._pins(meta, variant)
         key = hashlib.sha256(
-            json.dumps([code, pinned, meta.variant_set, variant], sort_keys=True).encode()
+            json.dumps(
+                [code, pinned, meta.variant_set, variant, MESH_FORMAT], sort_keys=True,
+            ).encode()
         ).hexdigest()[:16]
         return code, meta, pinned, variant, key
 
@@ -209,10 +221,11 @@ class Studio:
 
     def build_version(
         self, name: str, version: Optional[int] = None, variant: Optional[str] = None,
-    ) -> tuple[Any, Any, Optional[str]]:
+    ) -> tuple[Any, Any, Optional[str], Optional[list]]:
         """Rebuild a saved version with the variable values it was made with.
 
-        Returns (shape, metadata, variant).
+        Returns (shape, metadata, variant, parts); parts is None for a
+        single-shape design.
         """
         code, meta, pinned, variant, _ = self._resolve(name, version, variant)
         _, inject, variant = self._inject(name, meta.variant_set, variant, pinned)
@@ -221,7 +234,98 @@ class Studio:
             raise RuntimeError(
                 f"{name} v{meta.version} no longer builds: {built['error'] or 'no shape'}"
             )
-        return built["shape"], meta, variant
+        return built["shape"], meta, variant, built.get("parts")
+
+    def export_version(
+        self,
+        name: str,
+        version: Optional[int] = None,
+        variant: Optional[str] = None,
+        part: Optional[str] = None,
+        format: str = "stl",
+        as_modeled: bool = False,
+    ) -> Path:
+        """Write a saved version (or one part of it) to the workspace.
+
+        A part comes out standing on the bed in its print orientation,
+        unless ``as_modeled``. Named ``{name}_v{N}[_{part}].{format}``.
+        """
+        from .assembly import find_part, print_orient
+        from .cad_engine import write_shape
+
+        if format not in ("stl", "step", "3mf"):
+            raise ValueError("format must be stl, step or 3mf")
+        with _DERIVE_LOCK:
+            shape, meta, variant, parts = self.build_version(name, version, variant)
+        stem = f"{name}_v{meta.version}"
+        if variant and meta.variant_set:
+            stem += f"_{variant}"
+        if part:
+            spec = find_part(parts, part)
+            shape = spec.shape if as_modeled else print_orient(spec)[0]
+            stem += f"_{spec.name}"
+        return write_shape(shape, stem, format, self.engine.workspace)
+
+    def fit_version(
+        self,
+        name: str,
+        version: Optional[int] = None,
+        variant: Optional[str] = None,
+        min_clearance_mm: float = 0.2,
+    ) -> dict:
+        """Fit between the parts of a saved version, as assembled. Booleans
+        are slow, so it runs on demand and is cached per version."""
+        from .assembly import check_parts
+
+        _, meta, _, variant, key = self._resolve(name, version, variant)
+        path = self._cache(name, f"v{meta.version}-{key}.fit-{min_clearance_mm:g}.json")
+        if path.exists():
+            return json.loads(path.read_text(encoding="utf-8"))
+        with _DERIVE_LOCK:
+            if path.exists():
+                return json.loads(path.read_text(encoding="utf-8"))
+            _, meta, variant, parts = self.build_version(name, meta.version, variant)
+            out = {"name": name, "version": meta.version, "variant": variant,
+                   **check_parts(parts or [], min_clearance_mm)}
+            try:
+                path.write_text(json.dumps(out), encoding="utf-8")
+            except OSError:
+                pass
+        return out
+
+    def plate_version(
+        self,
+        name: str,
+        version: Optional[int] = None,
+        variant: Optional[str] = None,
+        bed_mm: Optional[list] = None,
+        gap_mm: float = 5.0,
+    ) -> tuple[Path, dict]:
+        """Every part of a saved version on one 3MF plate, each standing in
+        its print orientation, laid out side by side."""
+        from .assembly import plate_parts
+
+        with _DERIVE_LOCK:
+            shape, meta, variant, parts = self.build_version(name, version, variant)
+        stem = f"{name}_v{meta.version}" + (f"_{variant}" if variant and meta.variant_set else "")
+        items = plate_parts(stem, parts) if parts else [(stem, shape)]
+        return self.engine._plate(items, [stem], bed_mm, "arrange", gap_mm)
+
+    def forget(self, name: str, version: Optional[int] = None) -> None:
+        """Drop cached meshes, thumbnails and fit checks of a deleted design
+        (or one deleted version), so a new design of the same name doesn't
+        show the old one's."""
+        d = self.cache_dir / name
+        if not d.is_dir() or d.parent != self.cache_dir:
+            return
+        for f in d.iterdir():
+            if version is None or f.name.startswith(f"v{version}-"):
+                f.unlink(missing_ok=True)
+        if version is None:
+            try:
+                d.rmdir()
+            except OSError:
+                pass
 
     def _cache(self, name: str, fname: str) -> Path:
         d = self.cache_dir / name
@@ -238,8 +342,8 @@ class Studio:
         with _DERIVE_LOCK:
             if path.exists():  # made while this request waited
                 return json.loads(path.read_text(encoding="utf-8"))
-            shape, meta, variant = self.build_version(name, meta.version, variant)
-            payload = shape_mesh(shape)
+            shape, meta, variant, parts = self.build_version(name, meta.version, variant)
+            payload = shape_mesh(shape, parts)
             payload.update(name=name, version=meta.version, variant=variant)
             try:
                 path.write_text(json.dumps(payload), encoding="utf-8")
@@ -367,11 +471,11 @@ class Studio:
                 try:
                     if mkey not in meshes:
                         meshes[mkey] = self.mesh(name, t["version"], t.get("variant"))
-                    faces = meshes[mkey]["faces"]
-                    if 0 <= face_idx < len(faces):
-                        f = dict(faces[face_idx])
-                        f.pop("tri_start", None)
-                        f.pop("tri_count", None)
+                    f = _face_of(meshes[mkey], t["anchor"].get("part"), face_idx)
+                    if f is not None:
+                        f = dict(f)
+                        for k in ("tri_start", "tri_count", "part", "part_face"):
+                            f.pop(k, None)
                         t["anchor"]["face_info"] = f
                 except Exception as e:  # an old version that no longer builds
                     t["anchor"]["face_error"] = str(e)
@@ -384,9 +488,24 @@ class Studio:
             "how_to": (
                 "Points and normals are mm in model coordinates (Z up). "
                 "anchor.face is the index into shape.faces() of the version the "
-                "thread was left on; face_info gives its type, area, center and "
-                "normal so you can find it in the source. Fix the source, build it "
+                "thread was left on -- of the part named by anchor.part, when the "
+                "design is made of parts(...); face_info gives its type, area, "
+                "center and normal so you can find it in the source. Fix the source, build it "
                 "under the same name with a message (a new version), then reply to "
                 "each thread with what you changed and resolve it."
             ),
         }
+
+
+def _face_of(mesh: dict, part: Optional[str], face: int) -> Optional[dict]:
+    """A comment's face in a mesh payload: ``face`` counts within ``part``
+    (None: a single-shape design, or a thread from before parts)."""
+    faces = mesh.get("faces") or []
+    if part is None:
+        return faces[face] if 0 <= face < len(faces) else None
+    for p in mesh.get("parts") or []:
+        if p.get("name") == part:
+            if 0 <= face < p["face_count"]:
+                return faces[p["face_start"] + face]
+            return None
+    return None

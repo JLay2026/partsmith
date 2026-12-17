@@ -242,6 +242,46 @@ env vars below.
   and answers with `partsmith_reply_to_comments`. The `work_on_comments`
   MCP prompt walks through it. Comments live in
   `designs/{name}/comments.json`.
+- **Several parts in one design.** Parts that go together (a box and
+  its lid, a clip and its socket) live in one design: model each where
+  it sits when assembled and end with
+
+  ```python
+  result = parts(body=body, lid=as_part(lid, color="#5aa9e6", print_rotation=(180, 0, 0)))
+  ```
+
+  Shared sizes stay in one place and a version is one consistent set.
+  Each part keeps its own export (`part=` on export, laid flat for
+  printing: its `print_rotation`, else its largest flat face that can
+  touch the bed; `as_modeled=true` keeps the assembly position), measure,
+  3D render, printability and comments (a thread names its part and the
+  face counts within it). Everything else sees the whole assembly as one
+  Compound; a script that ends with one shape is unchanged.
+- **How the parts go together.** `as_part(..., motion=...)` says how a
+  part reaches its place, and `step=` when (parts with the same step move
+  together; default: listed order):
+
+  ```python
+  lid=as_part(lid, motion=snap_in((0, 0, -1), travel=25)),          # slides down, clicks
+  latch=as_part(latch, motion=slide_in((-1, 0, 0), travel=30)),
+  flap=as_part(flap, motion=hinge(point=(-32, 0, 0), axis=(0, 1, 0), angle=-100)),
+  knob=as_part(knob, motion=screw_in(point=(0, -22, 12), axis=(0, 1, 0), turns=4, pitch=2)),
+  cap=as_part(cap, motion=twist_lock(point=(15, 0, 33), axis=(0, 0, -1), travel=10, angle=45)),
+  ```
+
+  `direction` / `axis` point the way the part travels going in. Motions
+  are plain data, so the studio plays them without a rebuild: ▶ Assemble
+  (or `A`) runs the steps in order, the scrubber stops anywhere, Explode
+  backs every moving part out at once; comment pins ride with their part.
+- **Do the parts fit?** `partsmith_check_assembly` (REST `POST
+  /analyze/assembly`, or `GET /design/{name}/fit` for a saved version)
+  checks every pair of parts that come close, where they're modeled:
+  `interferes`, `tight` (under `min_clearance_mm`), `touching` (seated,
+  usually intended) or `clear`, with where and how much. The studio's Fit
+  tab runs it and shows each pair on its own with the overlap boxed.
+  `partsmith_export_plate` puts a multi-part model on the plate part by
+  part, each laid flat for printing (`split_parts=false` for the whole
+  thing); `GET /design/{name}/plate` does the same for a saved version.
 - **Studio UI** (`PARTSMITH_UI=1`, served at `/ui/`): every design with
   a thumbnail; a design page with a 3D viewer (faces + edges, Z up, mm),
   a version timeline (←/→ to step), a ghost overlay to compare two
@@ -250,7 +290,10 @@ env vars below.
   modules, no build step; three.js, Preact and htm are vendored in
   `src/web/vendor/vendor.js` (rebuild with `scripts/vendor-web.sh`). Like
   the rest of partsmith it has no login: put it behind the same
-  authenticating perimeter.
+  authenticating perimeter. Press `C` and click the model, or Alt-click
+  it, to comment: the box opens beside the pin, ready to type (Enter
+  posts). A multi-part design shows each part in its own colour with a
+  parts list to hide, solo (click a name) and download each part.
 
 ## REST tool surface
 
@@ -271,6 +314,7 @@ env vars below.
 | `/export/plate` | POST | Several models on one plate as one 3MF (`names`, `layout`=`arrange`\|`as_modeled`, `gap_mm`, `bed_mm`); placements in `X-Partsmith-Plate` header | v0.4.0 |
 | `/analyze/printability` | POST | Watertight / manifold / min-dimension + bed-fit check (`bed_mm` override) | v0.1 (bed-fit v0.4.0) |
 | `/analyze/fit` | POST | Interference + clearance between two models (`name_a`, `name_b`, `min_clearance_mm`, `offset_b`) | v0.4.0 |
+| `/analyze/assembly` | POST | Fit between the parts of one multi-part model, as assembled (`name`, `min_clearance_mm`, `part_a`, `part_b`) | v0.5.0 |
 | `/workspace/{filename}` | GET | Stream a previously-exported file (MCP large-file fallback) | v0.2 |
 | `/design/save` | POST | Save a design version (also executes as a model) | v0.2.4 |
 | `/design/list` | GET | List saved designs (latest of each) | v0.2.4 |
@@ -289,6 +333,10 @@ env vars below.
 | `/design/{name}/comments/{id}` | POST / DELETE | Reply, resolve or reopen / delete a thread | v0.5.0 |
 | `/design/{name}/vars` | GET | The design's variable sets | v0.5.0 |
 | `/design/{name}/vars/{set}` | PATCH / PUT / DELETE | Merge values / replace a set / delete it; rebuilds the latest version when it read a changed value (`rebuild=false` to skip) | v0.5.0 |
+| `/design/{name}/export` | GET | A saved version (`?version=&variant=`) or one `part` of it as STL / STEP / 3MF (`format`); a part is laid flat for printing unless `as_modeled=true` | v0.5.0 |
+| `/design/{name}/fit` | GET | Fit between a saved version's parts (`?version=&variant=&min_clearance_mm=`), cached | v0.5.0 |
+| `/design/{name}/plate` | GET | Every part of a saved version on one 3MF plate, each laid flat; placements in `X-Partsmith-Plate` | v0.5.0 |
+| `/export`, `/model/{name}/measure`, `/render/3d`, `/analyze/printability` | | + `part` for one part of a multi-part design (`/export` also `as_modeled`) | v0.5.0 |
 | `/ui/` | GET | Studio web UI (only with `PARTSMITH_UI=1`) | v0.5.0 |
 
 ## MCP tools
@@ -311,6 +359,7 @@ All prefixed `partsmith_` to avoid collisions in multi-server setups.
 | `partsmith_export_plate` | Several models on one print plate as one 3MF (side-by-side by default) | v0.4.0 |
 | `partsmith_analyze_printability` | Watertight / manifold / min-dimension + **bed-fit** check | v0.2 (bed-fit v0.4.0) |
 | `partsmith_check_fit` | Interference + clearance between two models | v0.4.0 |
+| `partsmith_check_assembly` | Fit between the parts of one multi-part model, pair by pair | v0.5.0 |
 | `partsmith_save_design` | Save a design version | v0.2.4 |
 | `partsmith_load_design` | Load + execute a saved design | v0.2.4 |
 | `partsmith_get_design` | Read a saved design's source (no execution) | v0.4.0 |

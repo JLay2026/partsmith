@@ -8,6 +8,7 @@ save=True; it runs with PARTSMITH_UI=1 for the page check.
 """
 
 import base64
+import json
 
 import requests
 
@@ -121,6 +122,81 @@ def test_versions_variables_comments_roundtrip(partsmith_url):
         assert _tool(url, "partsmith_rebuild_design", name="ci-studio-chute")["version"] == 4
     finally:
         _cleanup(url)
+
+
+BOX_PARTS = """
+body = Box(60, 40, 30, align=(Align.CENTER, Align.CENTER, Align.MIN)) - Pos(0, 0, 2) * Box(
+    56, 36, 30, align=(Align.CENTER, Align.CENTER, Align.MIN))
+lid = Pos(0, 0, 30) * Box(60, 40, 3, align=(Align.CENTER, Align.CENTER, Align.MIN))
+result = parts(body=body, lid=as_part(lid, color="#5aa9e6", motion=snap_in((0, 0, -1), travel=20)))
+"""
+
+
+def test_multi_part_design_over_rest_and_mcp(partsmith_url):
+    url = partsmith_url
+    requests.delete(f"{url}/design/ci-studio-box", timeout=30)
+    try:
+        r = _req(url, "POST", "/model/create", {
+            "name": "ci-studio-box", "code": BOX_PARTS, "save": True, "message": "box + lid",
+        })
+        assert [p["name"] for p in r["geometry"]["parts"]] == ["body", "lid"]
+
+        mesh = _req(url, "GET", "/design/ci-studio-box/mesh")
+        body, lid = mesh["parts"]
+        assert (lid["name"], lid.get("color")) == ("lid", "#5aa9e6")
+        assert lid["face_start"] == body["face_count"]
+
+        # Comments pin to a part; the face counts within it.
+        t = _req(url, "POST", "/design/ci-studio-box/comments", {
+            "body": "Lid lip", "version": r["version"], "point": [0, 0, 33], "face": 0,
+            "part": "lid",
+        })
+        assert t["anchor"]["part"] == "lid"
+        bad = requests.post(f"{url}/design/ci-studio-box/comments", json={
+            "body": "x", "version": r["version"], "point": [0, 0, 0], "face": 0}, timeout=30)
+        assert bad.status_code == 400 and "which part" in bad.text
+        fb = _tool(url, "partsmith_get_feedback", name="ci-studio-box")
+        assert fb["threads"][0]["anchor"]["face_info"]["type"] == "plane"
+
+        # One part as a file, laid flat for printing: REST (saved version)
+        # and MCP (loaded model) agree.
+        f = requests.get(f"{url}/design/ci-studio-box/export?part=lid&format=stl", timeout=60)
+        assert f.status_code == 200 and "ci-studio-box_v" in f.headers["content-disposition"]
+        out = _tool(url, "partsmith_export", name="ci-studio-box", format="stl", part="lid")
+        assert out["filename"] == "ci-studio-box_lid.stl"
+        assert _tool(url, "partsmith_measure_model", name="ci-studio-box",
+                     part="lid")["bounding_box"]["height_mm"] == 3.0
+        m = requests.get(f"{url}/model/ci-studio-box/measure?part=body", timeout=30).json()
+        assert m["bounding_box"]["height_mm"] == 30.0
+        assert "No part 'nope'" in _tool(url, "partsmith_render_3d", name="ci-studio-box",
+                                         part="nope")["error"]
+
+        # Motion rides along in the summary and the mesh.
+        assert r["geometry"]["parts"][1]["motion"]["kind"] == "snap"
+        mesh = requests.get(f"{url}/design/ci-studio-box/mesh", timeout=60).json()
+        assert mesh["parts"][1]["motion"]["travel"] == 20.0
+
+        # Fit between parts: saved version (REST, cached) and loaded model
+        # (REST + MCP).
+        fit = requests.get(f"{url}/design/ci-studio-box/fit", timeout=120).json()
+        assert fit["ok"] and [(p["a"], p["b"], p["fit"]) for p in fit["pairs"]] == [
+            ("body", "lid", "touching")]
+        assert _req(url, "POST", "/analyze/assembly", {"name": "ci-studio-box"})["ok"]
+        tool = _tool(url, "partsmith_check_assembly", name="ci-studio-box", part_a="lid")
+        assert tool["pairs"][0]["fit"] == "touching"
+        assert "different parts" in _tool(url, "partsmith_check_assembly", name="ci-studio-box",
+                                          part_a="lid", part_b="lid")["error"]
+
+        # The whole design as a print plate, part by part.
+        plate = requests.get(f"{url}/design/ci-studio-box/plate", timeout=120)
+        assert plate.status_code == 200 and plate.content[:2] == b"PK"
+        names = [p["name"] for p in json.loads(plate.headers["x-partsmith-plate"])["placements"]]
+        assert names == ["ci-studio-box_v1_body", "ci-studio-box_v1_lid"]
+        out = _tool(url, "partsmith_export_plate", names=["ci-studio-box"])
+        assert [p["name"] for p in out["plate"]["placements"]] == [
+            "ci-studio-box_body", "ci-studio-box_lid"]
+    finally:
+        requests.delete(f"{url}/design/ci-studio-box", timeout=30)
 
 
 def test_studio_page_served(partsmith_url):

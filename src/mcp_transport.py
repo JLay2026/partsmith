@@ -204,7 +204,9 @@ def build_mcp(
         Execution namespace includes ``from build123d import *``,
         ``import numpy as np``, plus seven partsmith_helpers
         (through_hole, screw_hole, hex_hole, slot, chamfer_edges,
-        fillet_top_edges, screw_pattern), and ``vars`` -- this design's
+        fillet_top_edges, screw_pattern), ``parts`` / ``as_part`` and
+        the motions (slide_in, snap_in, hinge, screw_in, twist_lock) for
+        multi-part designs (below), and ``vars`` -- this design's
         variable tables (partsmith_list_vars / partsmith_set_vars). Keep
         the numbers a person may want to tune there instead of in the
         code: ``vars.fit.clearance``, ``vars.printers.h2s.chute_w``.
@@ -225,7 +227,25 @@ def build_mcp(
         ``variant`` picks the row (default: the first). Later builds of
         the same design keep its variant_set.
 
-        Naming: pick one stable name per part ("bracket", not
+        Several parts that go together (a box and its lid, a clip and its
+        socket) belong in ONE design: model each where it sits when
+        assembled and end with ``result = parts(body=body,
+        lid=as_part(lid, color="#5aa9e6", print_rotation=(180, 0, 0)))``.
+        Shared sizes (clearances) then live in one place and one version
+        is one consistent set. Each part keeps its own export
+        (partsmith_export ``part=``, laid flat for printing by default),
+        measure, render and comments; every other tool sees the whole
+        assembly. ``geometry.parts`` in the result summarises each part.
+        Say how each moving part goes in with ``as_part(..., motion=...)``:
+        ``slide_in(direction, travel)``, ``snap_in(direction, travel,
+        overshoot=0.6)``, ``hinge(point, axis, angle)``,
+        ``screw_in(point, axis, turns, pitch)`` or ``twist_lock(point,
+        axis, travel, angle)`` -- direction / axis point the way the part
+        travels going in; ``step=`` orders them (same step: together).
+        The studio animates them. Then partsmith_check_assembly tells you
+        whether the parts collide or are too tight where they sit.
+
+        Naming: pick one stable name per design ("bracket", not
         "bracket_v2") and keep re-using it as you iterate. The design
         store versions automatically; encoding a version in the name
         defeats that and breaks partsmith_diff_designs.
@@ -275,24 +295,36 @@ def build_mcp(
         return {"models": engine.list_all()}
 
     @mcp.tool()
-    def partsmith_measure_model(name: str = "default") -> dict:
-        """Return bounding box, volume, surface area, and topology counts."""
-        return engine.measure(name)
+    def partsmith_measure_model(name: str = "default", part: Optional[str] = None) -> dict:
+        """Return bounding box, volume, surface area, and topology counts.
+
+        ``part`` measures one part of a multi-part design (as modeled);
+        without it a multi-part result also lists its ``parts``.
+        """
+        return engine.measure(name, part=part)
 
     @mcp.tool()
-    def partsmith_render_3d(name: str = "default", view: str = "iso") -> dict:
+    def partsmith_render_3d(
+        name: str = "default", view: str = "iso", part: Optional[str] = None,
+    ) -> dict:
         """Render a 3D shaded view of a loaded model.
 
         Args:
             name: Model identifier (default "default").
             view: One of front, back, left, right, top, bottom, iso,
                   iso_back. Defaults to iso.
+            part: Render only this part of a multi-part design.
         """
         state, err = _need_shape(name)
         if err:
             return err
-        png = render_3d(state.shape, view=view)
-        return _file_response(png, f"{name}_3d_{view}.png", "image/png")
+        try:
+            shape = state.part_shape(part)
+        except ValueError as e:
+            return {"error": str(e)}
+        png = render_3d(shape, view=view)
+        stem = f"{name}_{part}" if part else name
+        return _file_response(png, f"{stem}_3d_{view}.png", "image/png")
 
     @mcp.tool()
     def partsmith_render_2d(
@@ -381,8 +413,19 @@ def build_mcp(
         return _file_response(png, f"{name}_drawing_{view}.png", "image/png")
 
     @mcp.tool()
-    def partsmith_export(name: str = "default", format: str = "stl") -> dict:
+    def partsmith_export(
+        name: str = "default",
+        format: str = "stl",
+        part: Optional[str] = None,
+        as_modeled: bool = False,
+    ) -> dict:
         """Export a loaded model to STL, STEP, or 3MF.
+
+        Multi-part designs: ``part`` exports one part, standing on the bed
+        in its print orientation (its ``print_rotation``, else lying on its
+        largest flat face), so the file is ready to slice; ``as_modeled=True`` keeps it where it
+        sits in the assembly. Without ``part`` the whole assembly is
+        exported as modeled.
 
         Returns a file-delivery dict (v0.3.5):
             filename, content_type, size_bytes, sha256, inline,
@@ -403,7 +446,7 @@ def build_mcp(
                 "error": f"Unsupported format '{format}'. Use stl, step, or 3mf."
             }
         try:
-            path = engine.export(name, format)
+            path = engine.export(name, format, part=part, as_modeled=as_modeled)
         except (ValueError, RuntimeError) as e:
             return {"error": str(e)}
         except OSError as e:
@@ -430,8 +473,14 @@ def build_mcp(
         layout: str = "arrange",
         gap_mm: float = 5.0,
         bed_mm: Optional[list[float]] = None,
+        split_parts: bool = True,
     ) -> dict:
         """v0.4.0: export several loaded models as ONE standard 3MF plate.
+
+        A model made of ``parts(...)`` goes on the plate part by part,
+        each standing in its print orientation (named ``{model}_{part}``),
+        unless ``split_parts=False``. One multi-part name is a whole
+        design's print plate.
 
         Each model becomes a separate, named object -- the slicer
         (Bambu Studio, OrcaSlicer, ...) imports them as separate parts on
@@ -470,6 +519,7 @@ def build_mcp(
         try:
             path, info = engine.export_plate(
                 names, bed_mm=bed_mm, layout=layout, gap_mm=gap_mm,
+                split_parts=split_parts,
             )
         except ValueError as e:
             return {"error": str(e)}
@@ -493,8 +543,12 @@ def build_mcp(
         name: str = "default",
         min_wall_thickness_mm: float = 0.8,
         bed_mm: Optional[list[float]] = None,
+        part: Optional[str] = None,
     ) -> dict:
         """Run a trimesh-based printability check on a loaded model.
+
+        ``part`` checks one part of a multi-part design, in its print
+        orientation (the way partsmith_export writes it).
 
         Checks: watertight, closed volume, degenerate faces, smallest
         bounding-box dimension vs ``min_wall_thickness_mm`` (a whole-
@@ -521,8 +575,12 @@ def build_mcp(
             len(bed_mm) != 3 or any(b <= 0 for b in bed_mm)
         ):
             return {"error": "bed_mm must be [x, y, z] in mm, each > 0"}
+        try:
+            shape = state.print_shape(part)
+        except ValueError as e:
+            return {"error": str(e)}
         return analyze_printability(
-            state.shape,
+            shape,
             min_wall_thickness_mm=min_wall_thickness_mm,
             bed_mm=bed_mm,
         )
@@ -572,6 +630,38 @@ def build_mcp(
             min_clearance_mm=min_clearance_mm, offset_b=offset_b,
         )
         return {"name_a": name_a, "name_b": name_b, **out}
+
+    @mcp.tool()
+    def partsmith_check_assembly(
+        name: str,
+        min_clearance_mm: float = 0.2,
+        part_a: Optional[str] = None,
+        part_b: Optional[str] = None,
+    ) -> dict:
+        """Do the parts of one multi-part design fit together, as assembled?
+
+        Checks every pair of parts whose bounding boxes come close (others
+        can't touch: counted in ``far_pairs``). Each pair has a ``fit``:
+        "interferes" (they overlap; ``interference_bbox`` says where),
+        "tight" (closer than min_clearance_mm), "touching" (they meet: a
+        part seated on another, usually intended) or "clear", plus
+        min_distance_mm and closest_points. ``ok`` is false when any pair
+        interferes or is tight; ``issues`` says which, in words. Run it
+        after changing a mating feature, before printing. Booleans are
+        slow on detailed parts: narrow it with ``part_a`` (that part's
+        pairs) or ``part_a`` + ``part_b`` (one pair).
+
+        Args:
+            name: A loaded model made of parts(...).
+            min_clearance_mm: Required gap for parts that don't touch
+                (default 0.2; ~0.2-0.3 for FDM slip fits).
+            part_a: Only pairs with this part.
+            part_b: With part_a: only this pair.
+        """
+        try:
+            return engine.check_assembly(name, min_clearance_mm, part_a=part_a, part_b=part_b)
+        except ValueError as e:
+            return {"error": str(e)}
 
     # -- v0.2.4 + v0.2.7: design store tools ----------------
 
@@ -818,6 +908,8 @@ def build_mcp(
             return {"error": f"Invalid name or version: {e}"}
         except OSError as e:
             return {"error": f"Delete failed: {e}"}
+        if deleted:
+            studio.forget(name, version)
         return {"deleted": deleted, "name": name, "version": version}
 
     # -- v0.5.0: variables -----------------------------------
@@ -917,7 +1009,9 @@ def build_mcp(
         Each thread has the version it was left on, an anchor (point and
         outward normal in mm, model coordinates, Z up; ``face`` = index
         into ``shape.faces()`` of that version, with ``face_info``: type,
-        area, center, normal, bbox) and the conversation.
+        area, center, normal, bbox) and the conversation. On a design made
+        of ``parts(...)``, ``anchor.part`` names the part and ``face``
+        counts within that part's faces.
 
         To act on them: read the source (partsmith_get_design), make the
         change, build it under the same name with a ``message`` (a new

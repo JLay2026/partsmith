@@ -11,7 +11,9 @@ per design, beside its versions: ``{designs_dir}/{name}/comments.json``.
 A thread is pinned to the version it was left on, at a point (mm, model
 coordinates) with the outward surface normal there and, when the click
 landed on one, the B-rep face index (``shape.faces()[i]`` of that
-version), so the agent can find the exact face in its own code.
+version), so the agent can find the exact face in its own code. On a
+design made of ``parts(...)`` the thread also names its part, and the
+face index counts within that part.
 """
 
 from __future__ import annotations
@@ -89,6 +91,7 @@ class CommentsStore:
         variant: Optional[str] = None,
         author: str = "",
         via: str = "ui",
+        part: Optional[str] = None,
     ) -> dict:
         body = (body or "").strip()
         if not body:
@@ -97,6 +100,15 @@ class CommentsStore:
             raise ValueError(f"Comment body over {MAX_BODY} characters")
         if version not in self.store.list_versions(name):
             raise FileNotFoundError(f"Design not found: {name} v{version}")
+        _, meta = self.store.load(name, version=version)
+        names = [p.get("name") for p in ((meta.geometry or {}).get("parts") or [])]
+        if part is not None and part not in names:
+            raise ValueError(
+                f"No part '{part}' in {name} v{version}"
+                + (f" (parts: {', '.join(names)})" if names else " (it is a single shape)")
+            )
+        if part is None and names and face is not None:
+            raise ValueError(f"{name} v{version} is made of parts: say which part the face is on")
         with _lock:
             data = self._read(name)
             tid = data["next_id"]
@@ -109,6 +121,7 @@ class CommentsStore:
                     "point": _vec(point, "point"),
                     "normal": _vec(normal, "normal"),
                     "face": int(face) if face is not None else None,
+                    "part": part,
                 },
                 "status": "open",
                 "created_at": _now(),

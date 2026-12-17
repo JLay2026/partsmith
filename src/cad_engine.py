@@ -65,6 +65,9 @@ class ModelState:
     code: str
     shape: Any = None  # build123d Shape / Part / Solid / Compound
     timestamp: float = field(default_factory=time.time)
+    # Studio multi-part: the named parts when the code ended with
+    # parts(...); ``shape`` is then their Compound. None = one shape.
+    parts: Optional[list] = None
 
     def to_summary(self) -> dict:
         out: dict[str, Any] = {
@@ -104,9 +107,26 @@ class ModelState:
                 out["geometry"]["vertex_count"] = len(self.shape.vertices())
             except Exception:
                 pass
+            if self.parts:
+                out["geometry"]["parts"] = [p.summary() for p in self.parts]
         except Exception:
             pass
         return out
+
+    def part_shape(self, part: Optional[str]) -> Any:
+        """The whole shape, or one named part of it."""
+        if not part:
+            return self.shape
+        from .assembly import find_part
+        return find_part(self.parts, part).shape
+
+    def print_shape(self, part: Optional[str]) -> Any:
+        """The whole shape as modeled, or one part standing on the bed in
+        its print orientation (what printability should judge)."""
+        if not part:
+            return self.shape
+        from .assembly import find_part, print_orient
+        return print_orient(find_part(self.parts, part))[0]
 
 
 class CADEngine:
@@ -130,13 +150,16 @@ class CADEngine:
         ``row``). Builds are serialized: the stdout swap below is
         process-wide, and OCCT is not safe to drive from two threads.
 
-        Returns {"success", "stdout", "error", "shape"}.
+        Returns {"success", "stdout", "error", "shape", "parts"};
+        ``parts`` is the list of PartSpec when the code ended with
+        ``parts(...)`` (``shape`` is then their Compound), else None.
         """
         result: dict[str, Any] = {
             "success": False,
             "stdout": "",
             "error": None,
             "shape": None,
+            "parts": None,
         }
         with _BUILD_LOCK:
             old_stdout, old_stderr = sys.stdout, sys.stderr
@@ -160,12 +183,15 @@ class CADEngine:
                     # Should never happen in a healthy deploy; preserve
                     # legacy behavior (raw build123d only) if it does.
                     pass
+                # Studio multi-part: result = parts(body=..., lid=as_part(...)).
+                from .assembly import MOTION_HELPERS, as_part, parts
+                namespace.update(parts=parts, as_part=as_part, **MOTION_HELPERS)
                 if inject:
                     namespace.update(inject)
 
                 exec(code, namespace)
 
-                result["shape"] = self._extract_shape(namespace)
+                result["shape"], result["parts"] = self._extract(namespace)
                 result["success"] = True
                 if result["shape"] is None:
                     extra_stdout = (
@@ -214,7 +240,7 @@ class CADEngine:
         }
         shape = built["shape"]
         if shape is not None:
-            state = ModelState(name=name, code=code, shape=shape)
+            state = ModelState(name=name, code=code, shape=shape, parts=built["parts"])
             self.models[name] = state
             self.models.move_to_end(name)  # touch -> most-recently-used
             # LRU eviction
@@ -225,6 +251,19 @@ class CADEngine:
             self.active = name
             result["geometry"] = state.to_summary()["geometry"]
         return result
+
+    def _extract(self, namespace: dict) -> tuple[Any, Optional[list]]:
+        """(shape, parts): ``result = parts(...)`` (or a dict of name ->
+        shape) makes a multi-part design; anything else is one shape."""
+        from .assembly import Assembly, combine
+        from .assembly import parts as make_parts
+
+        res = namespace.get("result")
+        if isinstance(res, dict) and res:
+            res = make_parts(res)
+        if isinstance(res, Assembly):
+            return combine(res.parts), res.parts
+        return self._extract_shape(namespace), None
 
     def _extract_shape(self, namespace: dict) -> Any:
         if "result" in namespace and namespace["result"] is not None:
@@ -256,11 +295,14 @@ class CADEngine:
             for k, state in self.models.items()
         ]
 
-    def measure(self, name: Optional[str] = None) -> dict:
+    def measure(self, name: Optional[str] = None, part: Optional[str] = None) -> dict:
         state = self.get(name)
         if state is None or state.shape is None:
             return {"error": f"No model '{name or 'active'}' found"}
-        shape = state.shape
+        try:
+            shape = state.part_shape(part)
+        except ValueError as e:
+            return {"error": str(e)}
         try:
             bb = shape.bounding_box()
             out: dict[str, Any] = {
@@ -287,40 +329,55 @@ class CADEngine:
                 out["vertex_count"] = len(shape.vertices())
             except Exception:
                 pass
+            if part:
+                out["part"] = part
+            elif state.parts:
+                out["parts"] = [p.name for p in state.parts]
             return out
         except Exception as e:
             return {"error": str(e)}
 
-    def export(self, name: Optional[str] = None, format: str = "stl") -> Path:
+    def export(
+        self,
+        name: Optional[str] = None,
+        format: str = "stl",
+        part: Optional[str] = None,
+        as_modeled: bool = False,
+    ) -> Path:
+        """Write the model (or one ``part`` of it) to the workspace.
+
+        A part is exported standing on the bed in its print orientation
+        (``as_modeled=True`` keeps where it sits in the assembly).
+        """
         state = self.get(name)
         if state is None or state.shape is None:
             raise ValueError(f"No model '{name or 'active'}' available")
+        shape = state.shape
+        stem = state.name
+        if part:
+            from .assembly import find_part, print_orient
+            spec = find_part(state.parts, part)
+            shape = spec.shape if as_modeled else print_orient(spec)[0]
+            stem = f"{state.name}_{spec.name}"
+        return write_shape(shape, stem, format, self.workspace)
 
-        # Defense-in-depth: even though server.py validates `name` at the
-        # request layer, refuse anything that could escape the workspace.
-        # state.name comes from the validated request so this is belt+braces.
-        safe_name = Path(state.name).name  # strips any leading dirs
-        if safe_name != state.name or not safe_name:
-            raise ValueError(f"Unsafe model name: {state.name!r}")
 
-        # Final guard: the joined path must stay under workspace
-        path = safe_join(self.workspace, f"{safe_name}.{format}")
+    def check_assembly(
+        self,
+        name: str,
+        min_clearance_mm: float = 0.2,
+        part_a: Optional[str] = None,
+        part_b: Optional[str] = None,
+    ) -> dict:
+        """Fit between the parts of one loaded multi-part model, as
+        assembled (see assembly.check_parts)."""
+        from .assembly import check_parts
 
-        if format == "stl":
-            from build123d import export_stl
-            export_stl(state.shape, str(path))
-        elif format == "step":
-            from build123d import export_step
-            export_step(state.shape, str(path))
-        elif format == "3mf":
-            # v0.4.0 fix: build123d has no export_3mf, so the old
-            # ImportError fallback silently wrote an STL for every 3MF
-            # request. Mesher writes a real 3MF.
-            from .plate_export import write_3mf
-            write_3mf([(safe_name, state.shape, (0.0, 0.0, 0.0))], path)
-        else:
-            raise ValueError(f"Unsupported format: {format}")
-        return path
+        state = self.get(name)
+        if state is None or state.shape is None:
+            raise ValueError(f"No model '{name}' available")
+        out = check_parts(state.parts or [], min_clearance_mm, part_a, part_b)
+        return {"name": state.name, **out}
 
     def export_plate(
         self,
@@ -328,6 +385,7 @@ class CADEngine:
         bed_mm: Optional[list[float]] = None,
         layout: str = "arrange",
         gap_mm: float = 5.0,
+        split_parts: bool = True,
     ) -> tuple[Path, dict]:
         """v0.4.0 (#26): several loaded models as one standard 3MF plate.
 
@@ -336,8 +394,12 @@ class CADEngine:
         See plate_export for details. Raises ValueError if a model is
         missing, names repeat, or the parts can't be placed on the bed.
         Returns (path, placement info).
+
+        ``split_parts`` (default): a model made of ``parts(...)`` goes on
+        the plate part by part, each in its print orientation, named
+        ``{model}_{part}``; False places it whole, as modeled.
         """
-        from .plate_export import plan_plate, plate_filename, write_3mf
+        from .assembly import plate_parts
 
         if not names:
             raise ValueError("names must list at least one model")
@@ -352,10 +414,48 @@ class CADEngine:
                 raise ValueError(f"No model '{n}' available")
             if Path(state.name).name != state.name:
                 raise ValueError(f"Unsafe model name: {state.name!r}")
-            parts.append((state.name, state.shape))
+            if split_parts and state.parts:
+                parts.extend(plate_parts(state.name, state.parts))
+            else:
+                parts.append((state.name, state.shape))
+        return self._plate(parts, names, bed_mm, layout, gap_mm)
 
+    def _plate(self, parts, names, bed_mm, layout, gap_mm) -> tuple[Path, dict]:
+        from .plate_export import plan_plate, plate_filename, write_3mf
+
+        if len(parts) > 64:
+            raise ValueError("at most 64 objects per plate")
         info = plan_plate(parts, bed_mm=bed_mm, layout=layout, gap_mm=gap_mm)
-        path = safe_join(self.workspace, plate_filename([n for n, _ in parts]))
+        path = safe_join(self.workspace, plate_filename(list(names)))
         offsets = [p["offset_mm"] for p in info["placements"]]
         write_3mf([(n, s, o) for (n, s), o in zip(parts, offsets)], path)
         return path, info
+
+
+def write_shape(shape: Any, stem: str, format: str, workspace: Path) -> Path:
+    """Write one shape as ``{workspace}/{stem}.{format}`` (stl, step, 3mf)."""
+    # Defense-in-depth: even though server.py validates `name` at the
+    # request layer, refuse anything that could escape the workspace.
+    # The stem comes from validated names, so this is belt+braces.
+    safe_name = Path(stem).name  # strips any leading dirs
+    if safe_name != stem or not safe_name:
+        raise ValueError(f"Unsafe model name: {stem!r}")
+
+    # Final guard: the joined path must stay under workspace
+    path = safe_join(workspace, f"{safe_name}.{format}")
+
+    if format == "stl":
+        from build123d import export_stl
+        export_stl(shape, str(path))
+    elif format == "step":
+        from build123d import export_step
+        export_step(shape, str(path))
+    elif format == "3mf":
+        # v0.4.0 fix: build123d has no export_3mf, so the old
+        # ImportError fallback silently wrote an STL for every 3MF
+        # request. Mesher writes a real 3MF.
+        from .plate_export import write_3mf
+        write_3mf([(safe_name, shape, (0.0, 0.0, 0.0))], path)
+    else:
+        raise ValueError(f"Unsupported format: {format}")
+    return path

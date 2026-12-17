@@ -45,6 +45,37 @@ behave as before. No dependency changes.
   `/design/{name}/history`, `/mesh`, `/thumbnail.png` (drawn in the
   browser by the viewer and stored, since matplotlib's painter's
   algorithm mis-orders tessellated CAD faces), `/rebuild`.
+- **Several parts in one design**: `result = parts(body=b, lid=as_part(l,
+  color=..., print_rotation=...))` (also a dict of name → shape). Parts
+  are modeled in assembled position; each keeps its own export
+  (`part=`, laid flat for printing unless `as_modeled`), measure, 3D
+  render, printability and comments (`anchor.part`, face index within
+  the part), while every other tool sees the whole design as one
+  labelled Compound. `geometry.parts` summarises each part per version;
+  the browser mesh carries per-part ranges; the studio colours each
+  part, lists them (hide, solo, download) and pins comments to a part.
+  REST `/design/{name}/export` downloads a saved version or one part.
+  Why: the ROADMAP's top pain from real use is multi-part designs that
+  must mate (sw2 tray + wing + bar), today split across unrelated model
+  names with nothing tying their sizes or versions together.
+- **How parts go together**: `as_part(..., motion=, step=)` with
+  `slide_in`, `snap_in`, `hinge`, `screw_in` and `twist_lock` (injected
+  like `parts`). Motions are data in `geometry.parts` and the mesh; the
+  studio plays them (▶ Assemble / `A`, a scrubber, the step list,
+  Explode) and pins follow their part. Why: whether a lid clips down or
+  a latch slides across is part of the design, and seeing it move shows
+  when a part can't get past another.
+- **Fit between parts**: `partsmith_check_assembly` / `POST
+  /analyze/assembly` (loaded model) and `GET /design/{name}/fit` (saved
+  version, cached) check each close pair of parts as assembled
+  (`interferes` / `tight` / `touching` / `clear`); the studio's Fit tab
+  shows a pair on its own with the overlap boxed. Print plates:
+  `partsmith_export_plate` places multi-part models part by part, laid
+  flat (`split_parts`, default true); `GET /design/{name}/plate` for a
+  saved version, also a "Plate 3MF" link in the studio's parts list.
+- Studio comments: `C` then click, or Alt-click, opens the comment box
+  on the model beside its pin with the cursor in it (Enter posts, Esc
+  cancels); it follows the camera.
 - `PARTSMITH_DESIGNS_DIR` moves the design store off the workspace.
 
 ### Changed
@@ -116,6 +147,10 @@ dependency changes.
 - README and `docs/ARCHITECTURE.md` show the request path as a diagram,
   light or dark to match the reader's theme, in place of a text sketch.
   `docs/architecture.py` generates both SVG files.
+
+### Fixed
+- Deleting a design (or a version) now drops its studio cache, so a new
+  design of the same name doesn't show the old one's thumbnail.
 
 ## [0.4.5] — 2026-11-15
 

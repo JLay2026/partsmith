@@ -6,7 +6,7 @@
 // REST API as every other client (header x-partsmith-client: ui).
 
 import { html, render, useState, useEffect, useRef, useMemo, useCallback } from "./vendor/vendor.js";
-import { Viewer, renderThumbnail } from "./viewer.js";
+import { Viewer, renderThumbnail, partColors, assemblySteps, motionVerb } from "./viewer.js";
 
 const BASE = location.pathname.replace(/\/ui(\/.*)?$/, "");
 
@@ -37,6 +37,7 @@ function ago(iso) {
 }
 
 const fmt = (n, d = 1) => (n == null ? "—" : Number(n).toLocaleString(undefined, { maximumFractionDigits: d }));
+const touch = matchMedia("(pointer: coarse)").matches;
 const viaLabel = { mcp: "Claude", ui: "Studio", rest: "API", "": "Saved" };
 
 function parseHash() {
@@ -178,6 +179,7 @@ function DesignsPage() {
             ${d.comments.open > 0 && html`<span class="pill accent">${d.comments.open} open</span>`}
             ${d.stale_vars.length > 0 && html`<span class="pill warn" title=${d.stale_vars.join(", ")}>vars changed</span>`}
             ${d.variant_set && html`<span class="pill">per ${d.variant_set}</span>`}
+            ${d.geometry?.parts?.length > 0 && html`<span class="pill" title=${d.geometry.parts.map((p) => p.name).join(", ")}>${d.geometry.parts.length} parts</span>`}
           </div>
         </div>
       </a>`)}
@@ -200,10 +202,14 @@ function DesignPage({ name, query }) {
   const [selected, setSelected] = useState(query.c ? +query.c : null);
   const [commenting, setCommenting] = useState(false);
   const [draft, setDraft] = useState(null);
+  const [draftBody, setDraftBody] = useState("");
+  const commentingRef = useRef(false);
+  commentingRef.current = commenting;
   const [loadingMesh, setLoadingMesh] = useState(false);
   const [meshError, setMeshError] = useState(null);
   const [meshInfo, setMeshInfo] = useState(null);
   const [varSets, setVarSets] = useState([]);
+  const [hiddenParts, setHiddenParts] = useState(() => new Set());
   const stageRef = useRef(null);
   const viewerRef = useRef(null);
 
@@ -283,7 +289,7 @@ function DesignPage({ name, query }) {
   useEffect(() => {
     const v = viewerRef.current;
     if (!v) return;
-    const list = shownThreads.map((t) => ({ id: t.id, point: t.anchor.point, normal: t.anchor.normal, status: t.status, other: t.version !== version }));
+    const list = shownThreads.map((t) => ({ id: t.id, point: t.anchor.point, normal: t.anchor.normal, part: t.anchor.part, status: t.status, other: t.version !== version }));
     if (draft) list.push({ id: "new", point: draft.point, normal: draft.normal, status: "draft" });
     v.setPins(list, { selected, onClick: (id) => selectThread(threads.find((t) => t.id === id)) });
   }, [feedback, filter, version, draft, selected, history != null]);
@@ -291,43 +297,54 @@ function DesignPage({ name, query }) {
     const v = viewerRef.current;
     if (!v) return;
     const t = threads.find((t) => t.id === selected);
-    v.setSelected(draft ? draft.face : t && t.version === version ? t.anchor.face : -1);
+    v.setSelected(draft ? draft.gface : t && t.version === version ? v.faceIndex(t.anchor.part, t.anchor.face) : -1);
   }, [selected, draft, feedback, version, meshInfo, history != null]);
 
-  // Keyboard: ←/→ step versions, C comment mode, Esc cancel
+  // Keyboard: ←/→ step versions, C comment mode, Esc cancel, F fit.
+  // Alt held shows which face an Alt-click would comment on.
   useEffect(() => {
     const on = (e) => {
       if (/input|textarea|select/i.test(e.target.tagName)) return;
-      if (!history) return;
+      if (!history || e.metaKey || e.ctrlKey || e.altKey) return;
       const i = history.findIndex((h) => h.version === version);
       if (e.key === "ArrowLeft" && i > 0) setVersion(history[i - 1].version);
       else if (e.key === "ArrowRight" && i < history.length - 1) setVersion(history[i + 1].version);
       else if (e.key === "c" || e.key === "C") setCommenting((c) => !c);
-      else if (e.key === "Escape") { setCommenting(false); setDraft(null); }
+      else if (e.key === "Escape") { setCommenting(false); setDraft(null); setDraftBody(""); }
       else if (e.key === "f" || e.key === "F") viewerRef.current?.fit();
     };
+    const up = (e) => { if (e.key === "Alt" && !commentingRef.current) viewerRef.current?.setHover(-1); };
     window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
+    window.addEventListener("keyup", up);
+    return () => { window.removeEventListener("keydown", on); window.removeEventListener("keyup", up); };
   }, [history, version]);
 
   // Picking
   const down = useRef(null);
   const onPointerDown = (e) => { down.current = [e.clientX, e.clientY]; };
   const onPointerMove = (e) => {
-    if (!commenting || e.buttons) return;
+    if (e.buttons) return;
+    if (!commenting && !e.altKey) { if (!commenting) viewerRef.current?.setHover(-1); return; }
     const hit = viewerRef.current?.pick(e.clientX, e.clientY);
-    viewerRef.current?.setHover(hit ? hit.face : -1);
+    viewerRef.current?.setHover(hit ? hit.gface : -1);
   };
+  // C then click, or Alt-click, drops a pin and opens the comment box
+  // there with the cursor in it. A plain click on empty space closes an
+  // empty box.
   const onPointerUp = (e) => {
-    if (!commenting || !down.current) return;
+    if (!down.current) return;
     const moved = Math.hypot(e.clientX - down.current[0], e.clientY - down.current[1]);
+    down.current = null;
     if (moved > 4) return;
     const hit = viewerRef.current?.pick(e.clientX, e.clientY);
+    if (!commenting && !e.altKey) {
+      if (draft && !hit && !draftBody.trim()) setDraft(null);
+      return;
+    }
     if (!hit) return;
     viewerRef.current.setHover(-1);
     setDraft(hit);
     setSelected(null);
-    setTab("comments");
     setCommenting(false);
   };
 
@@ -344,8 +361,11 @@ function DesignPage({ name, query }) {
   const latest = history[history.length - 1];
   const variantRows = meta?.variant_set ? varSets.find((s) => s.name === meta.variant_set)?.rows || [] : [];
   const openCount = threads.filter((t) => t.status === "open").length;
+  // The Fit tab exists only for multi-part versions.
+  const hasParts = meta?.geometry?.parts?.length > 1;
+  const shownTab = tab === "fit" && !hasParts ? "comments" : tab;
 
-  return html`<div class=${"design" + (tab === "vars" ? " wide" : "")}>
+  return html`<div class=${"design" + (shownTab === "vars" ? " wide" : "")}>
     <section class="stage-wrap">
       <div class="stage-head">
         <a class="back" href="#/">← Designs</a>
@@ -368,32 +388,190 @@ function DesignPage({ name, query }) {
         onPointerDown=${onPointerDown} onPointerMove=${onPointerMove} onPointerUp=${onPointerUp}>
         <div class="viewport" ref=${stageRef}></div>
         <div class="toolbar">
-          <button class=${commenting ? "on" : ""} onClick=${() => { setCommenting(!commenting); setDraft(null); }} title="Comment on the model (C)">✎ Comment</button>
+          <button class=${commenting ? "on" : ""} onClick=${() => { setCommenting(!commenting); setDraft(null); }} title="Comment on the model (C, or Alt-click)">✎ Comment</button>
           <span class="sep" />
           ${["iso", "front", "top", "right"].map((vw) => html`<button onClick=${() => viewerRef.current?.fit(vw)}>${vw}</button>`)}
           <button onClick=${() => viewerRef.current?.fit()} title="Fit (F)">fit</button>
         </div>
-        ${commenting && html`<div class="hint">Click the model where your comment belongs. Esc to cancel.</div>`}
+        ${commenting && html`<div class="hint">${touch ? "Tap the model where your comment belongs." : "Click the model where your comment belongs. Esc to cancel."}</div>`}
+        ${draft && html`<${FloatingComposer} name=${name} version=${version} variant=${variant || meta?.variant} draft=${draft}
+            body=${draftBody} setBody=${setDraftBody} viewer=${viewerRef.current}
+            onCancel=${() => { setDraft(null); setDraftBody(""); }}
+            onPosted=${async (t) => { setDraftBody(""); setDraft(null); await loadFeedback(); setSelected(t.id); setTab("comments"); }} />`}
         ${loadingMesh && html`<div class="hint right">Building v${version}…</div>`}
         ${meshError && html`<div class="mesh-error">${meshError}</div>`}
+        ${meshInfo?.parts?.length > 1 && html`<${PartsList} name=${name} version=${version} variant=${variant || meta?.variant}
+            mesh=${meshInfo} viewer=${viewerRef.current} hidden=${hiddenParts} setHidden=${setHiddenParts} />`}
+        ${meshInfo?.parts?.some((p) => p.motion) && html`<${AssemblyBar} mesh=${meshInfo} viewer=${viewerRef.current} />`}
         ${compare && compare !== version && html`<div class="legend"><span class="sw ghost"></span> v${compare} <span class="sw solid"></span> v${version}</div>`}
       </div>
       <${Timeline} history=${history} version=${version} compare=${compare} setVersion=${setVersion} threads=${threads} />
     </section>
     <aside class="panel">
       <div class="tabs">
-        ${[["comments", `Comments${openCount ? ` (${openCount})` : ""}`], ["vars", "Variables"], ["history", "History"], ["source", "Source"], ["details", "Details"]].map(([k, l]) => html`<button class=${tab === k ? "on" : ""} onClick=${() => setTab(k)}>${l}</button>`)}
+        ${[["comments", `Comments${openCount ? ` (${openCount})` : ""}`], ...(meta?.geometry?.parts?.length > 1 ? [["fit", "Fit"]] : []),
+          ["vars", "Variables"], ["history", "History"], ["source", "Source"], ["details", "Details"]].map(([k, l]) => html`<button class=${shownTab === k ? "on" : ""} onClick=${() => setTab(k)}>${l}</button>`)}
       </div>
       <div class="panel-body">
-        ${tab === "comments" && html`<${Comments} name=${name} version=${version} variant=${variant || meta?.variant} threads=${threads} filter=${filter} setFilter=${setFilter}
-            selected=${selected} selectThread=${selectThread} draft=${draft} setDraft=${setDraft} reload=${loadFeedback} setSelected=${setSelected} />`}
-        ${tab === "vars" && html`<${DesignVars} name=${name} sets=${varSets} meta=${meta} latest=${latest}
+        ${shownTab === "comments" && html`<${Comments} name=${name} version=${version} variant=${variant || meta?.variant} threads=${threads} filter=${filter} setFilter=${setFilter}
+            selected=${selected} selectThread=${selectThread} drafting=${!!draft} reload=${loadFeedback} />`}
+        ${shownTab === "vars" && html`<${DesignVars} name=${name} sets=${varSets} meta=${meta} latest=${latest}
             onChanged=${(r) => { loadVars(); if (r?.rebuilt?.version) loadHistory().then(() => setVersion(r.rebuilt.version)); else loadHistory(); }} />`}
-        ${tab === "history" && html`<${History} name=${name} history=${history} version=${version} setVersion=${setVersion} setCompare=${setCompare} />`}
-        ${tab === "source" && html`<${Source} name=${name} meta=${meta} />`}
-        ${tab === "details" && html`<${Details} meta=${meta} mesh=${meshInfo} name=${name} />`}
+        ${shownTab === "history" && html`<${History} name=${name} history=${history} version=${version} setVersion=${setVersion} setCompare=${setCompare} />`}
+        ${shownTab === "source" && html`<${Source} name=${name} meta=${meta} />`}
+        ${shownTab === "fit" && html`<${Fit} name=${name} version=${version} variant=${variant || meta?.variant} viewer=${viewerRef.current}
+            parts=${(meta?.geometry?.parts || []).map((p) => p.name)} setHidden=${setHiddenParts} />`}
+        ${shownTab === "details" && html`<${Details} meta=${meta} mesh=${meshInfo} name=${name} />`}
       </div>
     </aside>
+  </div>`;
+}
+
+// A multi-part design's parts, over the viewer: colour, show/hide,
+// solo (click the name), and each part's file, laid flat for printing.
+function PartsList({ name, version, variant, mesh, viewer, hidden, setHidden }) {
+  const parts = mesh.parts;
+  const colors = partColors(mesh);
+  // Open by default, except on a phone where it would cover the model.
+  const [open, setOpen] = useState(() => {
+    const saved = localStorage.getItem("partsmith.parts");
+    return saved ? saved === "open" : !matchMedia("(max-width: 600px)").matches;
+  });
+  const flipOpen = () => setOpen((o) => { localStorage.setItem("partsmith.parts", o ? "closed" : "open"); return !o; });
+  // The viewer rebuilds per version: re-apply what is hidden.
+  useEffect(() => { for (const p of parts) viewer?.setPartVisible(p.name, !hidden.has(p.name)); }, [mesh, hidden]);
+  const toggle = (n) => setHidden((h) => { const x = new Set(h); x.has(n) ? x.delete(n) : x.add(n); return x; });
+  const solo = (n) => setHidden((h) => {
+    const others = parts.filter((p) => p.name !== n).map((p) => p.name);
+    const already = !h.has(n) && others.every((o) => h.has(o));
+    return already ? new Set() : new Set(others);
+  });
+  const file = (p, fmt) => `${BASE}/design/${encodeURIComponent(name)}/export?` + new URLSearchParams(
+    { version, part: p, format: fmt, ...(variant ? { variant } : {}) });
+  const plate = `${BASE}/design/${encodeURIComponent(name)}/plate?` + new URLSearchParams(
+    { version, ...(variant ? { variant } : {}) });
+  const stop = (e) => e.stopPropagation();
+  return html`<div class=${"parts-list" + (open ? "" : " closed")} onPointerDown=${stop} onPointerUp=${stop} onWheel=${stop}>
+    <button class="parts-head" onClick=${flipOpen}>
+      <span>Parts <span class="count">${parts.length}</span></span><span class="muted">${open ? "▾" : "▸"}</span>
+    </button>
+    ${open && html`<ul>${parts.map((p, i) => html`<li class=${hidden.has(p.name) ? "off" : ""}>
+      <button class="ghost icon eye" title=${hidden.has(p.name) ? "Show" : "Hide"} onClick=${() => toggle(p.name)}>${hidden.has(p.name) ? "○" : "●"}</button>
+      <span class="chip" style=${`background:${colors[i]}`}></span>
+      <button class="ghost pname" title="Show only this part (click again for all)" onClick=${() => solo(p.name)}>${p.name}</button>
+      <a class="dl" href=${file(p.name, "stl")} title="STL, laid flat for printing" download>STL</a>
+      <a class="dl" href=${file(p.name, "3mf")} title="3MF, laid flat for printing" download>3MF</a>
+    </li>`)}</ul>
+    <a class="plate" href=${plate} download title="Every part on one plate, each laid flat for printing">Plate 3MF · all parts</a>`}
+  </div>`;
+}
+
+// How the parts go together: ▶ plays each step in turn (A), the scrubber
+// stops anywhere, Explode backs every moving part out at once.
+function AssemblyBar({ mesh, viewer }) {
+  const steps = useMemo(() => assemblySteps(mesh.parts), [mesh]);
+  const [pose, setPose] = useState({ mode: "assemble", t: 1 });
+  const [playing, setPlaying] = useState(false);
+  const apply = (p) => { viewer?.stop(); setPlaying(false); setPose(p); viewer?.setPose(p); };
+  const play = () => {
+    if (playing) { viewer?.stop(); setPlaying(false); return; }
+    const from = pose.mode === "assemble" && pose.t < 1 ? pose.t : 0;
+    setPlaying(true);
+    viewer?.play(from, Math.max(1.4, steps.length * 1.3), (t) => {
+      setPose({ mode: "assemble", t });
+      if (t >= 1) setPlaying(false);
+    });
+  };
+  // A new version or a new viewer: put the parts where the bar says.
+  useEffect(() => { viewer?.setPose(pose); }, [mesh, viewer]);
+  // Others (the Fit tab) can ask for a pose.
+  useEffect(() => {
+    const on = (e) => apply(e.detail);
+    window.addEventListener("partsmith-pose", on);
+    return () => window.removeEventListener("partsmith-pose", on);
+  }, [viewer]);
+  useEffect(() => () => viewer?.stop(), [viewer]);
+  const playRef = useRef(play);
+  playRef.current = play;
+  useEffect(() => {
+    const on = (e) => {
+      if (/input|textarea|select/i.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "a" || e.key === "A") playRef.current();
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
+  const n = steps.length;
+  const current = pose.mode === "assemble" && pose.t < 1 ? Math.min(Math.floor(pose.t * n), n - 1) : -1;
+  const stop = (e) => e.stopPropagation();
+  return html`<div class="assembly-bar" onPointerDown=${stop} onPointerUp=${stop} onWheel=${stop}>
+    <div class="row">
+      <button class=${"small" + (playing ? "" : " accent")} onClick=${play} title="Play the assembly (A)">${playing ? "❚❚" : "▶"} Assemble</button>
+      <input class="scrub" type="range" min="0" max="1000" value=${pose.mode === "assemble" ? Math.round(pose.t * 1000) : 1000}
+        onInput=${(e) => apply({ mode: "assemble", t: +e.target.value / 1000 })} title="Scrub through the steps" />
+      <label class="explode" title="Back every moving part out at once">Explode
+        <input type="range" min="0" max="100" value=${pose.mode === "explode" ? Math.round(pose.t * 100) : 0}
+          onInput=${(e) => apply({ mode: "explode", t: +e.target.value / 100 })} /></label>
+    </div>
+    <ol class="steps">${steps.map((s, k) => html`<li class=${k === current ? "on" : pose.mode === "assemble" && k < pose.t * n ? "done" : ""}
+        onClick=${() => apply({ mode: "assemble", t: (k + 1) / n })} title="Show the assembly after this step">
+      <b>${k + 1}</b> ${s.parts.map((i) => html`<span>${mesh.parts[i].name} ${motionVerb[mesh.parts[i].motion.kind] || "moves"}</span>`)}
+    </li>`)}</ol>
+  </div>`;
+}
+
+// Do the parts fit together where they're modeled? Runs on demand (slow
+// booleans, cached per version). A pair: show just those two, assembled,
+// with any overlap boxed in red.
+function Fit({ name, version, variant, viewer, parts, setHidden }) {
+  const [clearance, setClearance] = useState(localStorage.getItem("partsmith.clearance") || "0.2");
+  const [result, setResult] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const [sel, setSel] = useState(null);
+  useEffect(() => { setResult(null); setSel(null); viewer?.setMarker(null); }, [version, variant]);
+  useEffect(() => () => viewer?.setMarker(null), [viewer]);
+  const run = async () => {
+    setBusy(true);
+    setErr(null);
+    localStorage.setItem("partsmith.clearance", clearance);
+    try {
+      const qs = new URLSearchParams({ version, min_clearance_mm: clearance || "0", ...(variant ? { variant } : {}) });
+      setResult(await api(`/design/${encodeURIComponent(name)}/fit?${qs}`));
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  const show = (p, i) => {
+    if (sel === i) {
+      setSel(null); setHidden(new Set()); viewer?.setMarker(null); return;
+    }
+    setSel(i);
+    setHidden(new Set(parts.filter((n) => n !== p.a && n !== p.b)));
+    window.dispatchEvent(new CustomEvent("partsmith-pose", { detail: { mode: "assemble", t: 1 } }));
+    viewer?.setMarker(p.interference_bbox);
+    const c = p.interference_bbox
+      ? p.interference_bbox.min.map((v, k) => (v + p.interference_bbox.max[k]) / 2)
+      : p.closest_points.a.map((v, k) => (v + p.closest_points.b[k]) / 2);
+    viewer?.focus(c);
+  };
+  const label = { interferes: "overlap", tight: "too tight", touching: "touching", clear: "clear" };
+  return html`<div class="fit">
+    <p class="muted small">Checks each pair of parts that come close, where they're modeled (assembled).
+      Touching is usually a part seated on another; overlap and too tight are problems.</p>
+    <div class="row">
+      <label class="muted small">Min clearance <input class="num" value=${clearance} onInput=${(e) => setClearance(e.target.value)}
+        onKeyDown=${(e) => e.key === "Enter" && run()} /> mm</label>
+      <div class="spacer" />
+      <button class="small accent" disabled=${busy} onClick=${run}>${busy ? "Checking…" : result ? "Check again" : "Check fit"}</button>
+    </div>
+    ${err && html`<p class="error small">${err}</p>`}
+    ${result && html`<p class=${result.ok ? "ok small" : "error small"}>${result.ok ? `All ${result.pairs.length} close pairs fit.` : `${result.issues.length} problem${result.issues.length === 1 ? "" : "s"}.`}
+      ${result.far_pairs > 0 && html` <span class="muted">${result.far_pairs} pairs are too far apart to touch.</span>`}</p>
+      <ul class="pairs">${result.pairs.map((p, i) => html`<li class=${`${p.fit} ${sel === i ? "sel" : ""}`} onClick=${() => show(p, i)}
+          title="Show just these two parts (click again for all)">
+        <span class="pair"><code>${p.a}</code> · <code>${p.b}</code></span>
+        <span class=${"pill " + (p.fit === "interferes" || p.fit === "tight" ? "bad" : p.fit === "clear" ? "ok" : "")}>${label[p.fit]}</span>
+        <span class="muted small">${p.fit === "interferes" ? `${fmt(p.interference_volume_mm3, 2)} mm³` : `${fmt(p.min_distance_mm, 2)} mm`}</span>
+      </li>`)}</ul>`}
   </div>`;
 }
 
@@ -435,46 +613,64 @@ function Timeline({ history, version, compare, setVersion, threads }) {
   </div>`;
 }
 
-function Comments({ name, version, variant, threads, filter, setFilter, selected, selectThread, draft, setDraft, reload, setSelected }) {
+// The new-comment box, on the model beside its pin. The viewer moves it
+// with the camera; the cursor is in it as soon as it opens.
+function FloatingComposer({ name, version, variant, draft, body, setBody, viewer, onCancel, onPosted }) {
   const [author, setAuthor] = useState(localStorage.getItem("partsmith.author") || "");
-  const [body, setBody] = useState("");
+  const [editName, setEditName] = useState(!localStorage.getItem("partsmith.author"));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
-  const selRef = useRef(null);
-  useEffect(() => { selRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [selected]);
-  const shown = threads.filter((t) => filter === "all" || t.status === filter).slice().reverse();
+  const box = useRef(null);
+  const text = useRef(null);
+  useEffect(() => {
+    viewer?.track(box.current, draft.point, draft.part);
+    text.current?.focus({ preventScroll: true });
+    return () => viewer?.track(null);
+  }, [draft, viewer]);
   const post = async () => {
+    if (!body.trim() || busy) return;
     setBusy(true);
     setErr(null);
     try {
       localStorage.setItem("partsmith.author", author);
       const t = await api(`/design/${encodeURIComponent(name)}/comments`, {
         method: "POST",
-        body: { body, version, point: draft.point, normal: draft.normal, face: draft.face, variant: variant || null, author },
+        body: { body, version, point: draft.point, normal: draft.normal, face: draft.face, part: draft.part ?? null, variant: variant || null, author },
       });
-      setBody("");
-      setDraft(null);
-      await reload();
-      setSelected(t.id);
+      await onPosted(t);
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
+  const stop = (e) => e.stopPropagation();
+  return html`<div class="float-composer" ref=${box} onPointerDown=${stop} onPointerUp=${stop} onWheel=${stop}>
+    <textarea ref=${text} rows="3" placeholder="What should change here?" value=${body}
+      onInput=${(e) => setBody(e.target.value)}
+      onKeyDown=${(e) => {
+        if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(); }
+        else if (e.key === "Escape") { e.preventDefault(); onCancel(); }
+      }} />
+    <div class="row">
+      ${editName
+        ? html`<input class="name" placeholder="Your name" value=${author} onInput=${(e) => setAuthor(e.target.value)}
+            onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); text.current?.focus(); } }} />`
+        : html`<button class="ghost small as" title="Change name" onClick=${() => setEditName(true)}>as ${author}</button>`}
+      <div class="spacer" />
+      <button class="small accent" disabled=${busy || !body.trim()} onClick=${post}>${busy ? "Posting…" : "Comment"}</button>
+    </div>
+    <div class="muted small where"><span>v${version} · ${draft.part ? html`<b>${draft.part}</b> · ` : ""}face ${draft.face}</span>${!touch && html`<span>↵ post · ⇧↵ new line · esc</span>`}</div>
+    ${err && html`<p class="error small">${err}</p>`}
+  </div>`;
+}
+
+function Comments({ name, version, threads, filter, setFilter, selected, selectThread, drafting, reload }) {
+  const author = localStorage.getItem("partsmith.author") || "";
+  const selRef = useRef(null);
+  useEffect(() => { selRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [selected]);
+  const shown = threads.filter((t) => filter === "all" || t.status === filter).slice().reverse();
   return html`<div class="comments">
-    ${draft && html`<div class="composer">
-      <div class="composer-head">New comment on v${version} · face ${draft.face}</div>
-      <textarea autofocus placeholder="What should change here?" value=${body} onInput=${(e) => setBody(e.target.value)}
-        onKeyDown=${(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && body.trim()) post(); }} />
-      <div class="row">
-        <input class="name" placeholder="Your name" value=${author} onInput=${(e) => setAuthor(e.target.value)} />
-        <div class="spacer" />
-        <button class="ghost small" onClick=${() => setDraft(null)}>Cancel</button>
-        <button class="small accent" disabled=${busy || !body.trim()} onClick=${post}>Comment</button>
-      </div>
-      ${err && html`<p class="error">${err}</p>`}
-    </div>`}
     <div class="filters">
       ${["open", "resolved", "all"].map((f) => html`<button class=${filter === f ? "on" : ""} onClick=${() => setFilter(f)}>${f}</button>`)}
     </div>
-    ${shown.length === 0 && !draft && html`<p class="muted empty-note">No ${filter === "all" ? "" : filter + " "}comments. Press <kbd>C</kbd> or ✎ Comment, then click the model.</p>`}
+    ${shown.length === 0 && !drafting && html`<p class="muted empty-note">No ${filter === "all" ? "" : filter + " "}comments. ${touch ? html`Tap ✎ Comment, then the model.` : html`Press <kbd>C</kbd> and click the model, or <kbd>Alt</kbd>-click it.`}</p>`}
     ${shown.map((t) => html`<div ref=${t.id === selected ? selRef : null}>
       <${Thread} t=${t} name=${name} selected=${t.id === selected} onSelect=${() => selectThread(t)} reload=${reload} author=${author} version=${version} />
     </div>`)}
@@ -504,6 +700,7 @@ function Thread({ t, name, selected, onSelect, reload, author, version }) {
     <div class="thread-head">
       <span class="num">${t.id}</span>
       <span class="badge">v${t.version}</span>
+      ${t.anchor.part && html`<span class="pill">${t.anchor.part}</span>`}
       ${t.anchor.face != null && html`<span class="muted small">face ${t.anchor.face}</span>`}
       <div class="spacer" />
       ${t.status === "resolved" && html`<span class="pill ok">resolved${t.resolved_in ? ` in v${t.resolved_in}` : ""}</span>`}
@@ -553,6 +750,7 @@ function History({ name, history, version, setVersion, setCompare }) {
           ${g.bounding_box && html`<span>${g.bounding_box.size.map((x) => fmt(x)).join(" × ")} mm</span>`}
           ${g.volume_mm3 != null && html`<span>${fmt(g.volume_mm3 / 1000, 2)} cm³</span>`}
           ${h.variant && html`<span>${h.variant_set}: ${h.variant}</span>`}
+          ${g.parts?.length > 0 && html`<span title=${g.parts.map((p) => p.name).join(", ")}>${g.parts.length} parts</span>`}
         </div>
         <div class="row">
           <button class="ghost small" onClick=${() => setVersion(h.version)}>View</button>
@@ -616,6 +814,13 @@ function Details({ meta, mesh, name }) {
       ${mesh && html`<dt>Mesh</dt><dd>${fmt(mesh.triangle_count, 0)} triangles at ${mesh.tolerance_mm} mm</dd>`}
       ${meta.variant_set && html`<dt>Built per</dt><dd>row of ${meta.variant_set} (saved as ${meta.variant})</dd>`}
     </dl>
+    ${g.parts?.length > 0 && html`<h3>Parts</h3>
+      <table class="mini"><thead><tr><th>Part</th><th>Size (mm)</th><th>Volume</th><th>Faces</th></tr></thead><tbody>
+        ${g.parts.map((p) => html`<tr><td><code>${p.name}</code></td>
+          <td>${p.bounding_box ? p.bounding_box.size.map((x) => fmt(x)).join(" × ") : "—"}</td>
+          <td>${p.volume_mm3 != null ? `${fmt(p.volume_mm3 / 1000, 2)} cm³` : "—"}</td>
+          <td>${p.face_count ?? "—"}</td></tr>`)}
+      </tbody></table>`}
     <h3>Variables read</h3>
     ${vars.length === 0 ? html`<p class="muted small">This version reads no variables. Code can read the design's tables as <code>vars.set.row.column</code>; see the Variables tab.</p>`
       : html`<table class="mini"><tbody>${vars.map(([k, v]) => html`<tr class=${meta.stale_vars?.includes(k) ? "stale-row" : ""}>

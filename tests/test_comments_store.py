@@ -21,7 +21,8 @@ def test_thread_reply_resolve_reopen(tmp_path: Path):
     t = c.add_thread("bracket", "Thicker here", 1, [1, 2, 3], normal=[0, 0, 1], face=4,
                      author="Matthew")
     assert t["id"] == 1 and t["status"] == "open"
-    assert t["anchor"] == {"point": [1.0, 2.0, 3.0], "normal": [0.0, 0.0, 1.0], "face": 4}
+    assert t["anchor"] == {"point": [1.0, 2.0, 3.0], "normal": [0.0, 0.0, 1.0], "face": 4,
+                           "part": None}
 
     t = c.reply("bracket", 1, "Done in v2", resolve=True, resolved_in=2, via="mcp")
     assert t["status"] == "resolved" and t["resolved_in"] == 2
@@ -60,3 +61,20 @@ def test_comments_survive_new_versions_and_go_with_the_design(tmp_path: Path):
     designs.delete("bracket", version=1)
     designs.delete("bracket", version=2)
     assert not (tmp_path / "designs" / "bracket").exists()
+
+
+def test_threads_on_a_multi_part_design_name_their_part(tmp_path: Path):
+    designs, c = _store(tmp_path)
+    designs.save("box", "result = parts(body=b, lid=l)",
+                 geometry={"parts": [{"name": "body"}, {"name": "lid"}]})
+    t = c.add_thread("box", "Lip too tight", 1, [0, 0, 30], face=1, part="lid")
+    assert t["anchor"]["part"] == "lid" and t["anchor"]["face"] == 1
+    with pytest.raises(ValueError, match="No part 'nope'.*body, lid"):
+        c.add_thread("box", "x", 1, [0, 0, 0], face=1, part="nope")
+    with pytest.raises(ValueError, match="say which part"):
+        c.add_thread("box", "x", 1, [0, 0, 0], face=1)
+    # A point with no face needs no part (e.g. a pin left in mid-air).
+    assert c.add_thread("box", "overall", 1, [0, 0, 0])["anchor"]["part"] is None
+    # A single-shape design has no parts to name.
+    with pytest.raises(ValueError, match="single shape"):
+        c.add_thread("bracket", "x", 1, [0, 0, 0], face=0, part="lid")

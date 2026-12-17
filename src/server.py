@@ -127,6 +127,9 @@ MAX_REQUEST_BYTES = int(os.environ.get("PARTSMITH_MAX_BODY_BYTES", str(1 * 1024 
 # the compose service name only. See src/host_check.py and SECURITY.md.
 ALLOWED_HOSTS = parse_allowed_hosts(os.environ.get("PARTSMITH_ALLOWED_HOSTS"))
 
+# A part of a multi-part design (src/assembly.py PART_NAME).
+PART_PATTERN = r"^[A-Za-z][A-Za-z0-9_]{0,31}$"
+
 _ALLOWED_EXPORT_EXTS = frozenset(("stl", "step", "3mf"))
 
 
@@ -230,6 +233,7 @@ class CreateModelRequest(BaseModel):
 class RenderRequest(BaseModel):
     name: Optional[str] = Field(None, pattern=NAME_PATTERN, max_length=64)
     view: str = Field("iso", pattern=r"^[a-z_]{1,16}$")
+    part: Optional[str] = Field(None, pattern=PART_PATTERN)  # /render/3d only
     with_dimensions: bool = True
     with_hidden: bool = True
 
@@ -251,6 +255,9 @@ class DrawingRequest(BaseModel):
 class ExportRequest(BaseModel):
     name: Optional[str] = Field(None, pattern=NAME_PATTERN, max_length=64)
     format: str = Field("stl", pattern=r"^(stl|step|3mf)$")
+    # Multi-part designs: one part, in print orientation unless as_modeled.
+    part: Optional[str] = Field(None, pattern=PART_PATTERN)
+    as_modeled: bool = False
 
 
 class PlateExportRequest(BaseModel):
@@ -267,11 +274,20 @@ class PlateExportRequest(BaseModel):
 
 class PrintabilityRequest(BaseModel):
     name: Optional[str] = Field(None, pattern=NAME_PATTERN, max_length=64)
+    part: Optional[str] = Field(None, pattern=PART_PATTERN)
     min_wall_thickness: float = Field(0.8, ge=0.0, le=100.0)
     # v0.4.0: optional [x, y, z] build-volume override (mm), each > 0.
     bed_mm: Optional[list[Annotated[float, Field(gt=0.0, le=10000.0)]]] = Field(
         None, min_length=3, max_length=3,
     )
+
+
+class AssemblyFitRequest(BaseModel):
+    """Fit between the parts of one multi-part model, as assembled."""
+    name: str = Field(..., pattern=NAME_PATTERN, max_length=64)
+    min_clearance_mm: float = Field(0.2, ge=0.0, le=100.0)
+    part_a: Optional[str] = Field(None, pattern=PART_PATTERN)
+    part_b: Optional[str] = Field(None, pattern=PART_PATTERN)
 
 
 class FitRequest(BaseModel):
@@ -347,9 +363,9 @@ def list_models():
 
 
 @app.get("/model/{name}/measure")
-def measure_model(name: str = "default"):
+def measure_model(name: str = "default", part: Optional[str] = Query(None, pattern=PART_PATTERN)):
     _validate_name(name)
-    return engine.measure(name)
+    return engine.measure(name, part=part)
 
 
 # ── Rendering ──────────────────────────────────────────────
@@ -359,8 +375,12 @@ def render_3d_endpoint(req: RenderRequest):
     state = engine.get(req.name)
     if not state or not state.shape:
         raise HTTPException(404, f"No model '{req.name or 'active'}' found")
-    png = render_3d(state.shape, view=req.view)
-    path = _render_path(f"{state.name}_3d_{req.view}.png")
+    try:
+        shape = state.part_shape(req.part)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    png = render_3d(shape, view=req.view)
+    path = _render_path(f"{state.name}{'_' + req.part if req.part else ''}_3d_{req.view}.png")
     _safe_write(path, png, "3D render")
     return {
         "path": str(path),
@@ -471,7 +491,7 @@ def render_all_endpoint(req: RenderRequest):
 @app.post("/export")
 def export_model(req: ExportRequest):
     try:
-        path = engine.export(req.name, req.format)
+        path = engine.export(req.name, req.format, part=req.part, as_modeled=req.as_modeled)
     except (ValueError, RuntimeError) as e:
         raise HTTPException(400, str(e))
     except OSError as e:
@@ -520,8 +540,12 @@ def analyze_printability_endpoint(req: PrintabilityRequest):
     state = engine.get(req.name)
     if not state or not state.shape:
         raise HTTPException(404, f"No model '{req.name or 'active'}' found")
+    try:
+        shape = state.print_shape(req.part)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     return analyze_printability(
-        state.shape,
+        shape,
         min_wall_thickness_mm=req.min_wall_thickness,
         bed_mm=req.bed_mm,
     )
@@ -541,6 +565,18 @@ def analyze_fit_endpoint(req: FitRequest):
         min_clearance_mm=req.min_clearance_mm, offset_b=req.offset_b,
     )
     return {"name_a": req.name_a, "name_b": req.name_b, **out}
+
+
+@app.post("/analyze/assembly")
+def analyze_assembly_endpoint(req: AssemblyFitRequest):
+    """Do the parts of one loaded multi-part model fit together, as
+    assembled? Parity with partsmith_check_assembly."""
+    try:
+        return engine.check_assembly(
+            req.name, req.min_clearance_mm, part_a=req.part_a, part_b=req.part_b,
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 # ── v0.2: workspace file serving ────
@@ -684,6 +720,7 @@ def delete_design(
         raise HTTPException(500, f"Delete failed: {e}")
     if not deleted:
         raise HTTPException(404, f"Design not found: {name}")
+    studio.forget(name, version)
     return {"deleted": True, "name": name, "version": version}
 
 
@@ -734,6 +771,7 @@ class ThreadRequest(BaseModel):
     face: Optional[int] = Field(None, ge=0)
     variant: Optional[str] = Field(None, pattern=KEY_PATTERN)
     author: str = Field("", max_length=64)
+    part: Optional[str] = Field(None, pattern=PART_PATTERN)
 
 
 class ReplyRequest(BaseModel):
@@ -805,6 +843,58 @@ def design_mesh(
     return _studio_call(studio.mesh, name, version, variant)
 
 
+_MEDIA = {"stl": "model/stl", "step": "application/STEP", "3mf": "model/3mf"}
+
+
+@app.get("/design/{name}/export")
+def design_export(
+    name: str,
+    version: Optional[int] = Query(None, ge=1),
+    variant: Optional[str] = Query(None, pattern=KEY_PATTERN),
+    part: Optional[str] = Query(None, pattern=PART_PATTERN),
+    format: str = Query("stl", pattern=r"^(stl|step|3mf)$"),
+    as_modeled: bool = False,
+):
+    """A saved version (default latest), or one part of it, as a file.
+    A part stands on the bed in its print orientation unless as_modeled."""
+    _validate_name(name)
+    path = _studio_call(
+        studio.export_version, name, version, variant, part=part, format=format,
+        as_modeled=as_modeled,
+    )
+    return FileResponse(path, filename=path.name, media_type=_MEDIA[format])
+
+
+@app.get("/design/{name}/fit")
+def design_fit(
+    name: str,
+    version: Optional[int] = Query(None, ge=1),
+    variant: Optional[str] = Query(None, pattern=KEY_PATTERN),
+    min_clearance_mm: float = Query(0.2, ge=0.0, le=100.0),
+):
+    """Fit between the parts of a saved version (default latest), as
+    assembled. Slow the first time (booleans), then cached."""
+    _validate_name(name)
+    return _studio_call(studio.fit_version, name, version, variant, min_clearance_mm)
+
+
+@app.get("/design/{name}/plate")
+def design_plate(
+    name: str,
+    version: Optional[int] = Query(None, ge=1),
+    variant: Optional[str] = Query(None, pattern=KEY_PATTERN),
+    gap_mm: float = Query(5.0, ge=0.0, le=100.0),
+):
+    """Every part of a saved version on one 3MF plate, each in its print
+    orientation. Placements in the X-Partsmith-Plate header."""
+    _validate_name(name)
+    path, info = _studio_call(studio.plate_version, name, version, variant, gap_mm=gap_mm)
+    return FileResponse(
+        path, filename=path.name, media_type="model/3mf",
+        headers={"X-Partsmith-Plate": json.dumps(info, separators=(",", ":"))},
+    )
+
+
 @app.get("/design/{name}/thumbnail.png")
 def design_thumbnail(name: str, version: Optional[int] = Query(None, ge=1)):
     """A version's thumbnail, once the studio has drawn one (else 404)."""
@@ -851,7 +941,7 @@ def design_add_thread(name: str, req: ThreadRequest, request: Request):
     return _studio_call(
         studio.comments.add_thread, name, req.body, req.version, req.point,
         normal=req.normal, face=req.face, variant=req.variant, author=req.author,
-        via=_via(request),
+        via=_via(request), part=req.part,
     )
 
 

@@ -1,0 +1,46 @@
+# AGENTS.md
+
+Briefing for coding agents working in this repo. Upstream is
+[JLay2026/partsmith](https://github.com/JLay2026/partsmith); read
+`CONTRIBUTING.md` (an issue before a PR) and the design principles in
+`ROADMAP.md` (small over capable, REST + MCP parity) before proposing
+changes there.
+
+## Layout
+
+- `src/server.py`: FastAPI REST routes; `src/mcp_transport.py`: the MCP
+  tools (keep both in step: every MCP addition gets a REST route).
+- `src/cad_engine.py`: runs build123d code (`build`, `execute_code`),
+  one build at a time; `write_shape` writes STL/STEP/3MF.
+- `src/assembly.py`: multi-part designs (`parts`, `as_part`, print
+  orientation, motions, fit between parts, part plates).
+  `ModelState.parts` is None for a single shape. Motion kinds are
+  mirrored in `src/web/viewer.js` (`motionMatrix`): change both together.
+- Studio (opt-in): `src/studio.py` (versions, meshes, exports of saved
+  versions, feedback), `src/design_store.py`, `src/vars_store.py`,
+  `src/comments_store.py`, `src/mesh.py` (browser mesh; bump
+  `MESH_FORMAT` in studio.py when its payload changes).
+- `src/web/`: the studio UI, no build step (Preact + htm + three.js
+  vendored in `src/web/vendor/vendor.js` by `scripts/vendor-web.sh`).
+
+## Tests
+
+- Stdlib-only (what the lightweight CI job runs):
+  `pytest tests/test_versioning.py tests/test_bed_fit.py tests/test_vars_store.py tests/test_comments_store.py tests/test_studio.py`
+  (needs `pytest fastapi pydantic`).
+- build123d tests (`test_assembly.py`, `test_helpers.py`, `test_section.py`,
+  ...) need the CAD stack: run them in the image. The image has no pip;
+  copy pure-Python pytest wheels in and use `PYTHONPATH`.
+- Integration: `PARTSMITH_URL=http://127.0.0.1:8125 pytest tests/integration`
+  against a running container.
+- Lint: `ruff check src/ tests/ docs/`. `python3 docs/architecture.py`
+  must leave `docs/*.svg` unchanged.
+
+## Local dev server
+
+A dev container `partsmith-dev` (image `partsmith-dev:base`) bind-mounts
+`src/` read-only and serves on `127.0.0.1:8125` with
+`PARTSMITH_AUTOSAVE=1 PARTSMITH_UI=1`; data lives in `.dev/run2`
+(`.dev/` is git-excluded). `docker restart partsmith-dev` picks up Python
+changes; UI changes only need a browser reload (a hash-only navigation
+does not reload the page).
