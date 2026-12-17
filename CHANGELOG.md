@@ -6,8 +6,27 @@ this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
 
 ## [Unreleased]
 
-Documentation, artwork and one render colour. No API or dependency
-changes.
+Name and path hardening, plus documentation, artwork and one render
+colour. No dependency changes.
+
+### Security
+- Model names are now validated in `CADEngine.execute_code`, the one
+  place both surfaces reach. REST already enforced `NAME_PATTERN` in its
+  schemas; MCP did not, so a model created over MCP with a name such as
+  `../x` could make a later REST render write its PNG outside the
+  renders directory. An invalid name now returns `success: false` with
+  an error and registers nothing.
+- Name checks use `fullmatch`. With `re.match`, `$` also matches before
+  a trailing newline, so `"bracket\n"` passed the design-store and
+  path-parameter checks.
+- Every render, preview, export and design path is built by one helper,
+  `safe_paths.safe_join` (`os.path.realpath` plus a prefix check). This
+  replaces the separate `resolve()`/`relative_to()` guards and is a form
+  CodeQL's path-injection query recognises.
+- Execution errors return a traceback trimmed to the caller's own code
+  (`line N, in <name>` plus the exception line). Server and library
+  frames, and the file paths in them, are no longer returned. Error
+  strings still start with `ExceptionType: message`.
 
 ### Changed
 - New logo: a lowercase "p" built from an isometric part, replacing the

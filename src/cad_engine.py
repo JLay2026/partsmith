@@ -29,10 +29,30 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+from .safe_paths import NAME_PATTERN, is_valid_name, safe_join
+
 # v0.1: bound the in-memory model registry to prevent unbounded growth.
 # 32 is plenty for batch CAD authoring; LRU eviction discards the
 # oldest-touched entries first.
 MAX_MODELS = 32
+
+
+def _user_traceback(exc: BaseException) -> str:
+    """Traceback for the caller: frames from their code only.
+
+    The submitted code is compiled as ``<string>``; server and library
+    frames (and their file paths) are dropped. The exception line itself
+    is kept, so a SyntaxError still shows its line and caret.
+    """
+    frames = [
+        f for f in traceback.extract_tb(exc.__traceback__)
+        if f.filename == "<string>"
+    ]
+    out = ""
+    if frames:
+        out = "Traceback (your code, most recent call last):\n"
+        out += "".join(f"  line {f.lineno}, in {f.name}\n" for f in frames)
+    return out + "".join(traceback.format_exception_only(type(exc), exc))
 
 
 @dataclass
@@ -114,6 +134,15 @@ class CADEngine:
             "geometry": None,
         }
 
+        # Every caller lands here (REST validates in its schemas, MCP
+        # does not), so this is the one check both surfaces share. The
+        # name ends up in render and export filenames.
+        if not is_valid_name(name):
+            result["error"] = (
+                f"Invalid model name {name!r}: must match {NAME_PATTERN}"
+            )
+            return result
+
         old_stdout, old_stderr = sys.stdout, sys.stderr
         sys.stdout = io.StringIO()
         sys.stderr = io.StringIO()
@@ -158,7 +187,7 @@ class CADEngine:
                     "'result' variable.]"
                 )
         except Exception as e:
-            result["error"] = f"{type(e).__name__}: {e}\n{traceback.format_exc()}"
+            result["error"] = f"{type(e).__name__}: {e}\n{_user_traceback(e)}"
         finally:
             result["stdout"] = sys.stdout.getvalue() + extra_stdout
             err = sys.stderr.getvalue()
@@ -245,12 +274,8 @@ class CADEngine:
         if safe_name != state.name or not safe_name:
             raise ValueError(f"Unsafe model name: {state.name!r}")
 
-        path = self.workspace / f"{safe_name}.{format}"
-        # Final guard: resolved path must stay under workspace
-        try:
-            path.resolve().relative_to(self.workspace.resolve())
-        except ValueError:
-            raise ValueError(f"Export path escapes workspace: {path}")
+        # Final guard: the joined path must stay under workspace
+        path = safe_join(self.workspace, f"{safe_name}.{format}")
 
         if format == "stl":
             from build123d import export_stl
@@ -301,11 +326,7 @@ class CADEngine:
             parts.append((state.name, state.shape))
 
         info = plan_plate(parts, bed_mm=bed_mm, layout=layout, gap_mm=gap_mm)
-        path = self.workspace / plate_filename([n for n, _ in parts])
-        try:
-            path.resolve().relative_to(self.workspace.resolve())
-        except ValueError:
-            raise ValueError(f"Export path escapes workspace: {path}")
+        path = safe_join(self.workspace, plate_filename([n for n, _ in parts]))
         offsets = [p["offset_mm"] for p in info["placements"]]
         write_3mf([(n, s, o) for (n, s), o in zip(parts, offsets)], path)
         return path, info

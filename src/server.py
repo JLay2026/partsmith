@@ -75,7 +75,6 @@ from __future__ import annotations
 import base64
 import json
 import os
-import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Optional, Union
@@ -99,6 +98,7 @@ from .renderer import (
     render_multiview,
     render_section,
 )
+from .safe_paths import NAME_PATTERN, is_valid_name, safe_join
 
 WORKSPACE = Path(os.environ.get("PARTSMITH_WORKSPACE", "/workspace"))
 RENDERS = Path(os.environ.get("PARTSMITH_RENDERS", "/renders"))
@@ -107,16 +107,21 @@ RENDERS.mkdir(parents=True, exist_ok=True)
 
 MAX_REQUEST_BYTES = int(os.environ.get("PARTSMITH_MAX_BODY_BYTES", str(1 * 1024 * 1024)))
 
-NAME_PATTERN = r"^[a-zA-Z0-9_-]{1,64}$"
-_NAME_RE = re.compile(NAME_PATTERN)
-
 _ALLOWED_EXPORT_EXTS = frozenset(("stl", "step", "3mf"))
 
 
 def _validate_name(name: str) -> str:
-    if not _NAME_RE.match(name):
+    if not is_valid_name(name):
         raise HTTPException(400, f"Invalid name: must match {NAME_PATTERN}")
     return name
+
+
+def _render_path(filename: str) -> Path:
+    """Path for ``filename`` inside RENDERS; 400 if it would land elsewhere."""
+    try:
+        return safe_join(RENDERS, filename)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 def _safe_write(path: Path, data: bytes, context: str) -> None:
@@ -275,7 +280,7 @@ def create_model(req: CreateModelRequest):
             try:
                 png = render_3d(state.shape, view="iso")
                 result["preview_base64"] = base64.b64encode(png).decode("ascii")
-                preview_path = RENDERS / f"{req.name}_preview.png"
+                preview_path = _render_path(f"{req.name}_preview.png")
                 preview_path.write_bytes(png)
                 result["preview_path"] = str(preview_path)
             except OSError as e:
@@ -312,7 +317,7 @@ def render_3d_endpoint(req: RenderRequest):
     if not state or not state.shape:
         raise HTTPException(404, f"No model '{req.name or 'active'}' found")
     png = render_3d(state.shape, view=req.view)
-    path = RENDERS / f"{state.name}_3d_{req.view}.png"
+    path = _render_path(f"{state.name}_3d_{req.view}.png")
     _safe_write(path, png, "3D render")
     return {
         "path": str(path),
@@ -327,7 +332,7 @@ def render_2d_endpoint(req: RenderRequest):
     if not state or not state.shape:
         raise HTTPException(404, f"No model '{req.name or 'active'}' found")
     png = render_2d(state.shape, view=req.view, with_dimensions=req.with_dimensions)
-    path = RENDERS / f"{state.name}_2d_{req.view}.png"
+    path = _render_path(f"{state.name}_2d_{req.view}.png")
     _safe_write(path, png, "2D render")
     return {
         "path": str(path),
@@ -342,7 +347,7 @@ def render_multiview_endpoint(req: RenderRequest):
     if not state or not state.shape:
         raise HTTPException(404, f"No model '{req.name or 'active'}' found")
     png = render_multiview(state.shape)
-    path = RENDERS / f"{state.name}_multiview.png"
+    path = _render_path(f"{state.name}_multiview.png")
     _safe_write(path, png, "multiview render")
     return {
         "path": str(path),
@@ -366,7 +371,7 @@ def render_section_endpoint(req: SectionRequest):
         raise HTTPException(400, str(e))
     at_label = f"{req.at:.2f}".replace(".", "p").replace("-", "neg")
     fname = f"{state.name}_section_{req.plane}_{at_label}.png"
-    path = RENDERS / fname
+    path = _render_path(fname)
     _safe_write(path, png, "section render")
     return {
         "path": str(path),
@@ -387,7 +392,7 @@ def render_drawing_endpoint(req: DrawingRequest):
         view=req.view,
         part_name=req.part_name or state.name,
     )
-    path = RENDERS / f"{state.name}_drawing_{req.view}.png"
+    path = _render_path(f"{state.name}_drawing_{req.view}.png")
     _safe_write(path, png, "drawing render")
     return {
         "path": str(path),
@@ -404,15 +409,15 @@ def render_all_endpoint(req: RenderRequest):
     out: dict[str, str] = {}
     for view in ("front", "right", "top"):
         png = render_2d(state.shape, view=view)
-        p = RENDERS / f"{state.name}_2d_{view}.png"
+        p = _render_path(f"{state.name}_2d_{view}.png")
         _safe_write(p, png, f"2D {view} render")
         out[f"2d_{view}"] = str(p)
     png = render_3d(state.shape, view="iso")
-    p = RENDERS / f"{state.name}_3d_iso.png"
+    p = _render_path(f"{state.name}_3d_iso.png")
     _safe_write(p, png, "3D iso render")
     out["3d_iso"] = str(p)
     png = render_multiview(state.shape)
-    p = RENDERS / f"{state.name}_multiview.png"
+    p = _render_path(f"{state.name}_multiview.png")
     _safe_write(p, png, "multiview render")
     out["multiview"] = str(p)
     return out
@@ -505,11 +510,10 @@ def serve_workspace_file(filename: str):
     p = Path(safe)
     stem = p.stem
     ext = p.suffix.lstrip(".").lower()
-    if not _NAME_RE.match(stem) or ext not in _ALLOWED_EXPORT_EXTS:
+    if not is_valid_name(stem) or ext not in _ALLOWED_EXPORT_EXTS:
         raise HTTPException(400, "Invalid filename")
-    target = (WORKSPACE / safe).resolve()
     try:
-        target.relative_to(WORKSPACE.resolve())
+        target = safe_join(WORKSPACE, safe)
     except ValueError:
         raise HTTPException(400, "Path escapes workspace")
     if not target.exists():
@@ -661,7 +665,7 @@ def load_and_execute_design(
             try:
                 png = render_3d(state.shape, view="iso")
                 result["preview_base64"] = base64.b64encode(png).decode("ascii")
-                preview_path = RENDERS / f"{name}_preview.png"
+                preview_path = _render_path(f"{name}_preview.png")
                 preview_path.write_bytes(png)
                 result["preview_path"] = str(preview_path)
             except OSError as e:
