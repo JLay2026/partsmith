@@ -465,7 +465,7 @@ function PartsList({ name, version, variant, mesh, viewer, hidden, setHidden }) 
       <a class="dl" href=${file(p.name, "stl")} title="STL, laid flat for printing" download>STL</a>
       <a class="dl" href=${file(p.name, "3mf")} title="3MF, laid flat for printing" download>3MF</a>
     </li>`)}</ul>
-    <a class="all" href=${allParts} download title="Every part laid flat, side by side, one object each: lay them out on plates in the slicer or Parsec">All parts · 3MF</a>`}
+    <a class="all" href=${allParts} download title="Every part laid flat, side by side, one object each: lay them out on plates in the slicer">All parts · 3MF</a>`}
   </div>`;
 }
 

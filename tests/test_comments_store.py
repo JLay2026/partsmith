@@ -19,7 +19,7 @@ def _store(tmp_path):
 def test_thread_reply_resolve_reopen(tmp_path: Path):
     _, c = _store(tmp_path)
     t = c.add_thread("bracket", "Thicker here", 1, [1, 2, 3], normal=[0, 0, 1], face=4,
-                     author="Matthew")
+                     author="Ada")
     assert t["id"] == 1 and t["status"] == "open"
     assert t["anchor"] == {"point": [1.0, 2.0, 3.0], "normal": [0.0, 0.0, 1.0], "face": 4,
                            "part": None}

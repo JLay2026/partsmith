@@ -281,8 +281,8 @@ env vars below.
   tab runs it and shows each pair on its own with the overlap boxed.
   `all_parts=true` (3MF) on `partsmith_export` / `/export` /
   `/design/{name}/export` writes every part laid flat, side by side, one
-  named object each, ready to lay out on plates in the slicer (or
-  Parsec); it checks no bed size. The studio's parts list links it as
+  named object each, ready to lay out on plates in the slicer;
+  it checks no bed size. The studio's parts list links it as
   "All parts · 3MF".
 - **Studio UI** (`PARTSMITH_UI=1`, served at `/ui/`): every design with
   a thumbnail; a design page with a 3D viewer (faces + edges, Z up, mm),

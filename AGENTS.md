@@ -36,16 +36,22 @@ changes there.
 - build123d tests (`test_assembly.py`, `test_helpers.py`, `test_section.py`,
   ...) need the CAD stack: run them in the image. The image has no pip;
   copy pure-Python pytest wheels in and use `PYTHONPATH`.
-- Integration: `PARTSMITH_URL=http://127.0.0.1:8125 pytest tests/integration`
+- Integration: `PARTSMITH_URL=http://127.0.0.1:8123 pytest tests/integration`
   against a running container.
 - Lint: `ruff check src/ tests/ docs/`. `python3 docs/architecture.py`
   must leave `docs/*.svg` unchanged.
 
 ## Local dev server
 
-A dev container `partsmith-dev` (image `partsmith-dev:base`) bind-mounts
-`src/` read-only and serves on `127.0.0.1:8125` with
-`PARTSMITH_AUTOSAVE=1 PARTSMITH_UI=1`; data lives in `.dev/run2`
-(`.dev/` is git-excluded). `docker restart partsmith-dev` picks up Python
-changes; UI changes only need a browser reload (a hash-only navigation
-does not reload the page).
+Run the image with `src/` bind-mounted read-only, so Python changes need
+only a container restart:
+
+```sh
+docker run -d --name partsmith-dev -p 127.0.0.1:8123:8123 \
+  -e PARTSMITH_AUTOSAVE=1 -e PARTSMITH_UI=1 \
+  -v "$PWD/src:/app/src:ro" -v "$PWD/.dev/workspace:/workspace" \
+  -v "$PWD/.dev/renders:/renders" partsmith serve
+```
+
+Keep `.dev/` out of git. UI changes need only a browser reload (a
+hash-only navigation does not reload the page).

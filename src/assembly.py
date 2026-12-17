@@ -441,7 +441,7 @@ def side_by_side(prefix: str, specs: list[PartSpec], gap_mm: float = 5.0) -> lis
     """Every part laid flat in its print orientation, placed in a row
     along X ``gap_mm`` apart and centred on the origin, as
     ``[(f"{prefix}_{part}", shape, offset_xyz)]`` for one 3MF. No bed
-    size: laying parts out on plates is the slicer's (or Parsec's) job."""
+    size: laying parts out on plates is the slicer's job."""
     if not specs:
         raise ValueError(
             "all_parts needs a design made of parts(...); this one is a single shape"
