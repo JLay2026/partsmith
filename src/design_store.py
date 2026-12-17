@@ -49,8 +49,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, Union
 
-NAME_PATTERN = r"^[a-zA-Z0-9_-]{1,64}$"
-_NAME_RE = re.compile(NAME_PATTERN)
+from .safe_paths import NAME_PATTERN, is_valid_name, safe_join
 
 # v0.2.7: version filenames look like "v1.py" / "v1.json". Stem must
 # match this pattern.
@@ -147,7 +146,7 @@ class DesignStore:
 
     @staticmethod
     def _validate_name(name: str) -> None:
-        if not _NAME_RE.match(name):
+        if not is_valid_name(name):
             raise ValueError(
                 f"Invalid design name {name!r}: must match {NAME_PATTERN}"
             )
@@ -155,14 +154,7 @@ class DesignStore:
     def _design_dir(self, name: str) -> Path:
         """Resolved per-design directory; defense against path escape."""
         self._validate_name(name)
-        candidate = (self.designs_dir / name).resolve()
-        try:
-            candidate.relative_to(self.designs_dir.resolve())
-        except ValueError as e:
-            raise ValueError(
-                f"Design path escapes designs dir: {candidate}"
-            ) from e
-        return candidate
+        return safe_join(self.designs_dir, name)
 
     def _version_path(self, name: str, version: int, ext: str) -> Path:
         """Path for {name}/v{version}.{ext} in versioned layout."""
@@ -171,20 +163,13 @@ class DesignStore:
     def _legacy_path(self, name: str, ext: str) -> Path:
         """Path for pre-v0.2.7 flat layout: {name}.{ext}."""
         self._validate_name(name)
-        candidate = (self.designs_dir / f"{name}.{ext}").resolve()
-        try:
-            candidate.relative_to(self.designs_dir.resolve())
-        except ValueError as e:
-            raise ValueError(
-                f"Legacy design path escapes designs dir: {candidate}"
-            ) from e
-        return candidate
+        return safe_join(self.designs_dir, f"{name}.{ext}")
 
     def _is_legacy(self, name: str) -> bool:
         """A design is in legacy layout if {name}.py exists at root AND
         {name}/ directory does NOT exist."""
-        legacy_py = self.designs_dir / f"{name}.py"
-        versioned_dir = self.designs_dir / name
+        legacy_py = self._legacy_path(name, "py")
+        versioned_dir = self._design_dir(name)
         return legacy_py.exists() and not versioned_dir.exists()
 
     def _migrate_legacy(self, name: str) -> None:
@@ -499,12 +484,12 @@ class DesignStore:
         # Legacy entries: {name}.py files at designs_dir root
         for py_file in self.designs_dir.glob("*.py"):
             stem = py_file.stem
-            if _NAME_RE.match(stem):
+            if is_valid_name(stem):
                 names.add(stem)
 
         # Versioned entries: subdirectories under designs_dir
         for child in self.designs_dir.iterdir():
-            if child.is_dir() and _NAME_RE.match(child.name):
+            if child.is_dir() and is_valid_name(child.name):
                 # Only count if at least one v*.py exists
                 if any(child.glob("v*.py")):
                     names.add(child.name)
