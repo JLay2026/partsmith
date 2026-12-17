@@ -289,8 +289,10 @@ env vars below.
   a version timeline (←/→ to step), a ghost overlay to compare two
   versions, the source and its diff per version, comment threads pinned
   on the model, and the design's variable tables to edit. Plain ES
-  modules, no build step; three.js, Preact and htm are vendored in
-  `src/web/vendor/vendor.js` (rebuild with `scripts/vendor-web.sh`). Like
+  modules, no build step; three.js and Preact (both MIT) are vendored
+  in `src/web/vendor/vendor.js` with their licence texts in
+  `THIRD_PARTY_LICENSES.txt` (rebuild both with `scripts/vendor-web.sh`);
+  templates use the small `src/web/html.js`. Like
   the rest of partsmith it has no login: put it behind the same
   authenticating perimeter. Press `C` and click the model, or Alt-click
   it, to comment: the box opens beside the pin, ready to type (Enter

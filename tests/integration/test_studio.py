@@ -207,4 +207,8 @@ def test_studio_page_served(partsmith_url):
     assert js.status_code == 200
     # Revalidated on every load, so a redeploy reaches open browsers.
     assert js.headers.get("cache-control") == "no-cache"
+    # Our template tag, and the vendored code's licence texts, ship too.
+    assert "export function bind" in requests.get(f"{partsmith_url}/ui/html.js", timeout=30).text
+    notices = requests.get(f"{partsmith_url}/ui/vendor/THIRD_PARTY_LICENSES.txt", timeout=30)
+    assert notices.status_code == 200 and notices.text.count("Permission is hereby granted") == 2
     assert "designs" in _req(partsmith_url, "GET", "/studio/designs")

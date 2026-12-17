@@ -22,8 +22,11 @@ changes there.
   versions, feedback), `src/design_store.py`, `src/vars_store.py`,
   `src/comments_store.py`, `src/mesh.py` (browser mesh; bump
   `MESH_FORMAT` in studio.py when its payload changes).
-- `src/web/`: the studio UI, no build step (Preact + htm + three.js
-  vendored in `src/web/vendor/vendor.js` by `scripts/vendor-web.sh`).
+- `src/web/`: the studio UI, no build step (Preact + three.js vendored
+  in `src/web/vendor/vendor.js` by `scripts/vendor-web.sh`, licence texts
+  in `THIRD_PARTY_LICENSES.txt`; `html.js` is our own template tag, so no
+  Apache-licensed htm). Syntax-check JS as an ES module: copy to `.mjs`,
+  then `node --check` (plain `node --check x.js` misses some errors).
 
 ## Tests
 

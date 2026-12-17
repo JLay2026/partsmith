@@ -40,8 +40,10 @@ behave as before. No dependency changes.
 - **Studio web UI** (`PARTSMITH_UI=1`, `/ui/`): designs with thumbnails,
   a 3D viewer with face picking, a version timeline, version compare
   (ghost overlay), source diffs, comment threads and the variable tables.
-  No build step: three.js 0.187, Preact 11 and htm 3 vendored as one ES
-  module by `scripts/vendor-web.sh`. Supporting REST: `/studio/designs`,
+  No build step: three.js 0.187 and Preact 11 (both MIT, licence texts
+  shipped beside the bundle) vendored as one ES module by
+  `scripts/vendor-web.sh`; templates use a ~130-line `src/web/html.js`
+  rather than htm, which is Apache-2.0. Supporting REST: `/studio/designs`,
   `/design/{name}/history`, `/mesh`, `/thumbnail.png` (drawn in the
   browser by the viewer and stored, since matplotlib's painter's
   algorithm mis-orders tessellated CAD faces), `/rebuild`.

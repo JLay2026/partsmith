@@ -5,8 +5,11 @@
 // the 3D model, and the variable tables designs read. Talks to the same
 // REST API as every other client (header x-partsmith-client: ui).
 
-import { html, render, useState, useEffect, useRef, useMemo, useCallback } from "./vendor/vendor.js";
+import { h, render, useState, useEffect, useRef, useMemo, useCallback } from "./vendor/vendor.js";
+import { bind } from "./html.js";
 import { Viewer, renderThumbnail, partColors, assemblySteps, motionVerb } from "./viewer.js";
+
+const html = bind(h);
 
 const BASE = location.pathname.replace(/\/ui(\/.*)?$/, "");
 
