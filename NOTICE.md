@@ -23,5 +23,8 @@ build123d behind a REST/MCP surface for AI-agent consumption.
   copyright the three.js authors.
 - [Preact](https://github.com/preactjs/preact) 11.3.0, MIT License,
   copyright Jason Miller.
-- [htm](https://github.com/developit/htm) 3.1.1, Apache License 2.0,
-  copyright Google LLC.
+
+Their full licence texts ship beside it in
+`src/web/vendor/THIRD_PARTY_LICENSES.txt`. The UI's templates use
+`src/web/html.js`, written for partsmith (MIT), not a third-party
+template library.
