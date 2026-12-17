@@ -234,6 +234,7 @@ def test_all_parts_laid_flat_side_by_side_without_a_bed(engine):
     assert path.name == "box_parts.3mf"
     model = zipfile.ZipFile(path).read("3D/3dmodel.model").decode()
     assert all(f'name="box_{p}"' in model for p in ("body", "lid", "big"))
+    assert 'name="lid"' not in model  # one name per object, not the label too
     for bad in ({"format": "stl"}, {"part": "lid"}, {"as_modeled": True}):
         with pytest.raises(ValueError, match="all_parts"):
             engine.export("box", **{"format": "3mf", **bad}, all_parts=True)

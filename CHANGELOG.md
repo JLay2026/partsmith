@@ -153,6 +153,9 @@ dependency changes.
 ### Fixed
 - Deleting a design (or a version) now drops its studio cache, so a new
   design of the same name doesn't show the old one's thumbnail.
+- A 3MF of a labelled shape (every part of a `parts(...)` design) had
+  two `name` attributes per object: invalid XML. The writer now keeps
+  one.
 
 ## [0.4.5] — 2026-11-15
 
