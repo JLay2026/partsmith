@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import io
 import sys
+import threading
 import time
 import traceback
 from collections import OrderedDict
@@ -35,6 +36,9 @@ from .safe_paths import NAME_PATTERN, is_valid_name, safe_join
 # 32 is plenty for batch CAD authoring; LRU eviction discards the
 # oldest-touched entries first.
 MAX_MODELS = 32
+
+# v0.5.0: one build at a time (see CADEngine.build).
+_BUILD_LOCK = threading.RLock()
 
 
 def _user_traceback(exc: BaseException) -> str:
@@ -117,7 +121,70 @@ class CADEngine:
         self.models: OrderedDict[str, ModelState] = OrderedDict()
         self.active: Optional[str] = None
 
-    def execute_code(self, code: str, name: str = "default") -> dict:
+    def build(self, code: str, inject: Optional[dict] = None) -> dict:
+        """Run build123d code and return the shape without registering it.
+
+        v0.5.0: split out of execute_code so the studio can rebuild an
+        old version (for its mesh) without replacing the loaded model.
+        ``inject`` adds names to the namespace (``vars``, ``variant``,
+        ``row``). Builds are serialized: the stdout swap below is
+        process-wide, and OCCT is not safe to drive from two threads.
+
+        Returns {"success", "stdout", "error", "shape"}.
+        """
+        result: dict[str, Any] = {
+            "success": False,
+            "stdout": "",
+            "error": None,
+            "shape": None,
+        }
+        with _BUILD_LOCK:
+            old_stdout, old_stderr = sys.stdout, sys.stderr
+            sys.stdout = io.StringIO()
+            sys.stderr = io.StringIO()
+
+            namespace: dict[str, Any] = {"__name__": "__main__"}
+            extra_stdout = ""
+            try:
+                exec("from build123d import *", namespace)
+                exec("import numpy as np", namespace)
+
+                # v0.2.5: inject partsmith_helpers into namespace.
+                # Lazy import: keeps server-boot fast (helpers import is
+                # only paid on first build; later calls hit the
+                # interpreter's import cache for free).
+                try:
+                    from .partsmith_helpers import HELPERS as _PARTSMITH_HELPERS
+                    namespace.update(_PARTSMITH_HELPERS)
+                except ImportError:
+                    # Should never happen in a healthy deploy; preserve
+                    # legacy behavior (raw build123d only) if it does.
+                    pass
+                if inject:
+                    namespace.update(inject)
+
+                exec(code, namespace)
+
+                result["shape"] = self._extract_shape(namespace)
+                result["success"] = True
+                if result["shape"] is None:
+                    extra_stdout = (
+                        "\n[Warning: no Shape found. Assign final result to "
+                        "'result' variable.]"
+                    )
+            except Exception as e:
+                result["error"] = f"{type(e).__name__}: {e}\n{_user_traceback(e)}"
+            finally:
+                result["stdout"] = sys.stdout.getvalue() + extra_stdout
+                err = sys.stderr.getvalue()
+                if err:
+                    result["error"] = (err + "\n" + (result["error"] or "")).strip()
+                sys.stdout, sys.stderr = old_stdout, old_stderr
+        return result
+
+    def execute_code(
+        self, code: str, name: str = "default", inject: Optional[dict] = None,
+    ) -> dict:
         """
         Run user-supplied build123d code. The code may assign the final
         shape to a variable named `result` (preferred), or any
@@ -127,74 +194,36 @@ class CADEngine:
             {"success": bool, "stdout": str, "error": str | None,
              "geometry": dict | None}
         """
-        result: dict[str, Any] = {
-            "success": False,
-            "stdout": "",
-            "error": None,
-            "geometry": None,
-        }
-
         # Every caller lands here (REST validates in its schemas, MCP
         # does not), so this is the one check both surfaces share. The
         # name ends up in render and export filenames.
         if not is_valid_name(name):
-            result["error"] = (
-                f"Invalid model name {name!r}: must match {NAME_PATTERN}"
-            )
-            return result
+            return {
+                "success": False,
+                "stdout": "",
+                "error": f"Invalid model name {name!r}: must match {NAME_PATTERN}",
+                "geometry": None,
+            }
 
-        old_stdout, old_stderr = sys.stdout, sys.stderr
-        sys.stdout = io.StringIO()
-        sys.stderr = io.StringIO()
-
-        namespace: dict[str, Any] = {"__name__": "__main__"}
-        extra_stdout = ""
-        try:
-            exec("from build123d import *", namespace)
-            exec("import numpy as np", namespace)
-
-            # v0.2.5: inject partsmith_helpers into namespace.
-            # Lazy import: keeps server-boot fast (helpers import is only
-            # paid on first execute_code call; subsequent calls hit the
-            # interpreter's import cache for free).
-            try:
-                from .partsmith_helpers import HELPERS as _PARTSMITH_HELPERS
-                namespace.update(_PARTSMITH_HELPERS)
-            except ImportError:
-                # Should never happen in a healthy deploy; preserve
-                # legacy behavior (raw build123d only) if it does.
-                pass
-
-            exec(code, namespace)
-
-            shape = self._extract_shape(namespace)
-            if shape is not None:
-                state = ModelState(name=name, code=code, shape=shape)
-                self.models[name] = state
-                self.models.move_to_end(name)  # touch -> most-recently-used
-                # LRU eviction
-                while len(self.models) > MAX_MODELS:
-                    evicted_name, _ = self.models.popitem(last=False)
-                    if self.active == evicted_name:
-                        self.active = None
-                self.active = name
-                result["success"] = True
-                result["geometry"] = state.to_summary()["geometry"]
-            else:
-                result["success"] = True
-                extra_stdout = (
-                    "\n[Warning: no Shape found. Assign final result to "
-                    "'result' variable.]"
-                )
-        except Exception as e:
-            result["error"] = f"{type(e).__name__}: {e}\n{_user_traceback(e)}"
-        finally:
-            result["stdout"] = sys.stdout.getvalue() + extra_stdout
-            err = sys.stderr.getvalue()
-            if err:
-                result["error"] = (err + "\n" + (result["error"] or "")).strip()
-            sys.stdout, sys.stderr = old_stdout, old_stderr
-
+        built = self.build(code, inject=inject)
+        result: dict[str, Any] = {
+            "success": built["success"],
+            "stdout": built["stdout"],
+            "error": built["error"],
+            "geometry": None,
+        }
+        shape = built["shape"]
+        if shape is not None:
+            state = ModelState(name=name, code=code, shape=shape)
+            self.models[name] = state
+            self.models.move_to_end(name)  # touch -> most-recently-used
+            # LRU eviction
+            while len(self.models) > MAX_MODELS:
+                evicted_name, _ = self.models.popitem(last=False)
+                if self.active == evicted_name:
+                    self.active = None
+            self.active = name
+            result["geometry"] = state.to_summary()["geometry"]
         return result
 
     def _extract_shape(self, namespace: dict) -> Any:

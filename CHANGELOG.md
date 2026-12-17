@@ -4,6 +4,58 @@ All notable changes to [JLay2026/partsmith](https://github.com/JLay2026/partsmit
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
 
+## [Unreleased]
+
+Studio: versions for every build, a design's own variables, comments
+pinned on the 3D model, and an optional web UI to see all of it. All
+opt-in (`PARTSMITH_AUTOSAVE`, `PARTSMITH_UI`); existing calls and files
+behave as before. No dependency changes.
+
+### Added
+- **Every build can be a version.** With `PARTSMITH_AUTOSAVE=1` (or
+  `save=true` per call) `create_model` / `modify_model` keep each
+  successful build of a named model as the next version, with a
+  `message`, `via` (mcp / rest / ui), `parent` and the variable values it
+  read; identical rebuilds save nothing. Why: saving is a separate
+  `save_design` step, so iterations an agent didn't save can't be
+  stepped back through or diffed; most designs on a live store sit at
+  version 1. `save_design` also takes `message`. `list_versions` returns the
+  per-version history.
+- **A design's own variables** (`designs/{name}/vars.json`): "values"
+  sets and "table" sets (rows sharing columns, e.g. one per printer),
+  read in code as `vars.fit.wall` / `vars.printers.h2s.chute_w`; build
+  per row with `variant_set` (`variant`, `row` in scope). Each version
+  records what it read and rebuilds with those values; changing a value
+  the latest version read rebuilds it. Why: one source serving several
+  printers or fits was being done with hand-rolled switches (the shipper
+  designs' `MODE=bottom_text`), and tuning a dimension meant editing
+  code. MCP `partsmith_list_vars`, `partsmith_set_vars`,
+  `partsmith_rebuild_design`; REST under `/design/{name}/vars`.
+- **Comments pinned on the model** (`designs/{name}/comments.json`):
+  a thread is pinned to a version, a point, its normal and the B-rep face
+  index. MCP `partsmith_get_feedback` resolves the face (type, area,
+  center, normal); `partsmith_reply_to_comments` answers, resolves and
+  reopens; prompt `work_on_comments`. REST under
+  `/design/{name}/comments`.
+- **Studio web UI** (`PARTSMITH_UI=1`, `/ui/`): designs with thumbnails,
+  a 3D viewer with face picking, a version timeline, version compare
+  (ghost overlay), source diffs, comment threads and the variable tables.
+  No build step: three.js 0.187, Preact 11 and htm 3 vendored as one ES
+  module by `scripts/vendor-web.sh`. Supporting REST: `/studio/designs`,
+  `/design/{name}/history`, `/mesh`, `/thumbnail.png` (drawn in the
+  browser by the viewer and stored, since matplotlib's painter's
+  algorithm mis-orders tessellated CAD faces), `/rebuild`.
+- `PARTSMITH_DESIGNS_DIR` moves the design store off the workspace.
+
+### Changed
+- `CADEngine.build()` runs code without registering a model (the studio
+  rebuilds old versions for their meshes); builds are serialized with a
+  lock, since the stdout swap is process-wide and OCCT isn't thread-safe.
+- `delete_design` of a design's last version also removes its comments
+  and variables.
+- The integration container runs with `PARTSMITH_UI=1`; the lightweight
+  CI job runs the new stdlib-only tests.
+
 ## [0.5.0] — 2026-12-17
 
 Host allow-list (breaking for proxied deployments, see below), name and

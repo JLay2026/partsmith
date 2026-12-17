@@ -50,6 +50,7 @@ from .renderer import (
     render_multiview,
     render_section,
 )
+from .studio import Studio
 
 INLINE_MAX_BYTES = int(
     os.environ.get("PARTSMITH_INLINE_MAX_BYTES", str(8 * 1024 * 1024))
@@ -133,12 +134,24 @@ def build_mcp(
     engine: CADEngine,
     workspace_dir: Path,
     store: DesignStore,
+    studio: Studio,
 ) -> FastMCP:
     """Build a FastMCP server exposing partsmith tools."""
     mcp = FastMCP("partsmith")
 
-    def _do_create(code: str, name: str, include_preview: bool = False) -> dict:
-        result = engine.execute_code(code, name)
+    def _do_create(
+        code: str,
+        name: str,
+        include_preview: bool = False,
+        message: str = "",
+        save: Optional[bool] = False,
+        variant_set: Optional[str] = None,
+        variant: Optional[str] = None,
+    ) -> dict:
+        result = studio.run(
+            code, name, message=message, via="mcp", save=save,
+            variant_set=variant_set, variant=variant,
+        )
         if include_preview and result.get("success") and result.get("geometry"):
             state = engine.get(name)
             if state and state.shape:
@@ -181,16 +194,36 @@ def build_mcp(
         code: str,
         name: str = "default",
         include_preview: bool = False,
+        message: str = "",
+        save: Optional[bool] = None,
+        variant_set: Optional[str] = None,
+        variant: Optional[str] = None,
     ) -> dict:
         """Execute build123d Python code and register the resulting shape.
 
         Execution namespace includes ``from build123d import *``,
         ``import numpy as np``, plus seven partsmith_helpers
         (through_hole, screw_hole, hex_hole, slot, chamfer_edges,
-        fillet_top_edges, screw_pattern).
+        fillet_top_edges, screw_pattern), and ``vars`` -- this design's
+        variable tables (partsmith_list_vars / partsmith_set_vars). Keep
+        the numbers a person may want to tune there instead of in the
+        code: ``vars.fit.clearance``, ``vars.printers.h2s.chute_w``.
 
-        Models are in-memory only. Use partsmith_save_design to persist
-        source code that survives container restart (versioned).
+        Versions (v0.5.0): when the server runs with PARTSMITH_AUTOSAVE=1
+        (or you pass save=True) every successful build is kept as the
+        next version of the design ``name`` -- pass a one-line
+        ``message`` saying what changed ("indent the +X face 2 mm"); it
+        is what the person sees on the version timeline. The result
+        carries ``version``. A build identical to the latest version
+        saves nothing. The scratch name "default" is never saved.
+        Without autosave, models are in-memory only: use
+        partsmith_save_design to persist them.
+
+        Variants: ``variant_set`` names a variable table to build this
+        design once per row of (e.g. "printers"); the code then also sees
+        ``variant`` (the row key) and ``row`` (``row.chute_w``).
+        ``variant`` picks the row (default: the first). Later builds of
+        the same design keep its variant_set.
 
         Naming: pick one stable name per part ("bracket", not
         "bracket_v2") and keep re-using it as you iterate. The design
@@ -205,21 +238,36 @@ def build_mcp(
                 it can't overflow the response. Default False -- keeps the
                 response light; call partsmith_render_3d when you actually
                 want to see the model.
+            message: What this build changed, one line (for its version).
+            save: Keep this build as a version; default PARTSMITH_AUTOSAVE.
+            variant_set: Variable table to build per row of (optional).
+            variant: Row of variant_set to build (default first row).
         """
-        return _do_create(code, name, include_preview=include_preview)
+        return _do_create(
+            code, name, include_preview=include_preview, message=message,
+            save=save, variant_set=variant_set, variant=variant,
+        )
 
     @mcp.tool()
     def partsmith_modify_model(
         code: str,
         name: str = "default",
         include_preview: bool = False,
+        message: str = "",
+        save: Optional[bool] = None,
+        variant_set: Optional[str] = None,
+        variant: Optional[str] = None,
     ) -> dict:
         """Re-execute build123d code under an existing model name.
 
-        See partsmith_create_model for ``include_preview`` (default
-        False; opt in for a small inline preview).
+        Same arguments as partsmith_create_model. With autosave on, each
+        modify is the next version of the design: always pass a one-line
+        ``message`` saying what changed.
         """
-        return _do_create(code, name, include_preview=include_preview)
+        return _do_create(
+            code, name, include_preview=include_preview, message=message,
+            save=save, variant_set=variant_set, variant=variant,
+        )
 
     @mcp.tool()
     def partsmith_list_models() -> dict:
@@ -559,6 +607,7 @@ def build_mcp(
         code: str,
         description: str = "",
         version: Union[int, str] = "auto",
+        message: str = "",
     ) -> dict:
         """Save a design version to disk.
 
@@ -584,6 +633,7 @@ def build_mcp(
                 existing content at that slot. Use "auto" for normal
                 iteration; use an explicit int only to fix a previously
                 bad version in place.
+            message: v0.5.0 -- one line on what changed in this version.
 
         Side effect: also executes the code as a model under ``name`` so
         the result is immediately available for render / measure /
@@ -595,7 +645,7 @@ def build_mcp(
             metadata (dict including version, created_at, last_modified).
         """
         geometry = None
-        execution_result = engine.execute_code(code, name)
+        execution_result = studio.run(code, name, save=False)
         if execution_result.get("success") and execution_result.get("geometry"):
             geometry = execution_result["geometry"]
 
@@ -603,6 +653,7 @@ def build_mcp(
             metadata = store.save(
                 name, code, description=description, geometry=geometry,
                 version=version,
+                **studio.provenance(name, execution_result, message, "mcp"),
             )
         except ValueError as e:
             return {"error": f"Invalid name or version: {e}"}
@@ -657,7 +708,10 @@ def build_mcp(
         except ValueError as e:
             return {"error": f"Invalid name or version: {e}"}
 
-        result = _do_create(code, name, include_preview=include_preview)
+        result = _do_create(
+            code, name, include_preview=include_preview, save=False,
+            variant_set=metadata.variant_set, variant=metadata.variant,
+        )
         result["loaded_from"] = "design_store"
         result["design_metadata"] = metadata.to_dict()
         return result
@@ -681,12 +735,22 @@ def build_mcp(
         Returns:
             name, versions (list[int], sorted ascending).
             Empty list if the design has no saved versions.
+            history (v0.5.0): per version -- message, via (mcp/rest/ui),
+            parent, created_at, geometry, the variable values it read
+            (vars_used) and which of those have changed since
+            (stale_vars).
         """
         try:
             versions = store.list_versions(name)
         except ValueError as e:
             return {"error": f"Invalid name: {e}"}
-        return {"name": name, "versions": versions}
+        out: dict = {"name": name, "versions": versions}
+        if versions:
+            out["history"] = [
+                {k: v for k, v in h.items() if k not in ("name",)}
+                for h in studio.history(name)
+            ]
+        return out
 
     @mcp.tool()
     def partsmith_diff_designs(
@@ -755,5 +819,171 @@ def build_mcp(
         except OSError as e:
             return {"error": f"Delete failed: {e}"}
         return {"deleted": deleted, "name": name, "version": version}
+
+    # -- v0.5.0: variables -----------------------------------
+
+    @mcp.tool()
+    def partsmith_list_vars(name: str, set_name: Optional[str] = None) -> dict:
+        """List a design's variable tables (``vars`` in its code).
+
+        Variables belong to one design. Two kinds of set: "values" (plain
+        named numbers -- ``vars.fit.clearance``) and "table" (rows sharing
+        columns, e.g. one row per printer -- ``vars.printers.h2s.chute_w``).
+        Columns carry a unit and description.
+
+        Args:
+            name: Design identifier.
+            set_name: One set, or None (default) for all of them.
+        """
+        try:
+            store = studio.vars_for(name)
+            if set_name:
+                return {"name": name, "sets": [store.get(set_name)]}
+            return {"name": name, "sets": store.list_sets()}
+        except (FileNotFoundError, ValueError) as e:
+            return {"error": str(e)}
+
+    @mcp.tool()
+    def partsmith_set_vars(
+        name: str,
+        set_name: str,
+        values: dict,
+        kind: Optional[str] = None,
+        description: Optional[str] = None,
+        columns: Optional[list] = None,
+        row_labels: Optional[dict] = None,
+        rebuild: bool = True,
+    ) -> dict:
+        """Create or update one of a design's variable sets; rows and
+        columns are added as needed.
+
+        Put the numbers a person may want to tune -- sizes, clearances,
+        per-printer dimensions -- here instead of in the code, and read
+        them from ``vars`` in the code. The person sees and edits them as
+        tables in the studio. Works before the design's first build too:
+        set the variables, then partsmith_create_model.
+
+        Args:
+            name: Design identifier (the model name you build under).
+            set_name: e.g. "printers" or "fit" (letters, digits, _).
+            values: {row: {column: value}} for a table, e.g.
+                {"h2s": {"chute_w": 62}, "x1c": {"chute_w": 58}};
+                {column: value} for a values set, e.g. {"clearance": 0.2}.
+                Values are numbers (mm unless the unit says otherwise),
+                strings or booleans.
+            kind: "table" (default for a new set) or "values".
+            description: What the set is for.
+            columns: Optional [{key, unit, description}] to document
+                columns, e.g. [{"key": "chute_w", "unit": "mm",
+                "description": "Waste chute opening width"}].
+            row_labels: Optional {row: "Display name"}.
+            rebuild: When the latest version read a value that changed,
+                rebuild it as the next version (default True; the message
+                lists the changes). False leaves it marked out of date.
+
+        Returns the set, ``changes`` [{key, old, new}], ``affects_latest``
+        and, when rebuilt, ``rebuilt`` (the build result with its version).
+        """
+        try:
+            return studio.set_vars(
+                name, set_name, values, rebuild=rebuild, via="mcp", kind=kind,
+                description=description, columns=columns, row_labels=row_labels,
+            )
+        except (ValueError, OSError) as e:
+            return {"error": str(e)}
+
+    @mcp.tool()
+    def partsmith_rebuild_design(name: str, message: str = "") -> dict:
+        """Rebuild a design's latest source with its current variable
+        values, saved as a new version (whatever the autosave setting).
+
+        Use after partsmith_set_vars(..., rebuild=False).
+        ``message`` defaults to the variables that changed ("printers.h2s
+        .chute_w 62→64").
+        """
+        try:
+            return studio.rebuild(name, message=message, via="mcp")
+        except FileNotFoundError:
+            return {"error": f"Design not found: {name}"}
+        except ValueError as e:
+            return {"error": str(e)}
+
+    # -- v0.5.0: comments ------------------------------------
+
+    @mcp.tool()
+    def partsmith_get_feedback(name: str, status: str = "open") -> dict:
+        """Comments people pinned on a design's 3D model in the studio UI.
+
+        Each thread has the version it was left on, an anchor (point and
+        outward normal in mm, model coordinates, Z up; ``face`` = index
+        into ``shape.faces()`` of that version, with ``face_info``: type,
+        area, center, normal, bbox) and the conversation.
+
+        To act on them: read the source (partsmith_get_design), make the
+        change, build it under the same name with a ``message`` (a new
+        version), check it (render / measure), then
+        partsmith_reply_to_comments saying what you changed, resolving
+        what is done. Ask in a reply instead of guessing when a comment
+        is unclear.
+
+        Args:
+            name: Design identifier.
+            status: "open" (default), "resolved" or "all".
+        """
+        if status not in ("open", "resolved", "all"):
+            return {"error": "status must be open, resolved or all"}
+        try:
+            return studio.feedback(name, status=status)
+        except FileNotFoundError:
+            return {"error": f"Design not found: {name}"}
+        except ValueError as e:
+            return {"error": str(e)}
+
+    @mcp.tool()
+    def partsmith_reply_to_comments(name: str, replies: list[dict]) -> dict:
+        """Reply to comment threads on a design, and resolve or reopen them.
+
+        Args:
+            name: Design identifier.
+            replies: [{"thread_id": 3, "body": "Thickened the wall to 2.4 mm
+                in v5.", "resolve": true, "resolved_in": 5}, ...].
+                body is optional when only resolving; resolve true marks
+                the thread done, false reopens it; resolved_in is the
+                version that addressed it.
+        """
+        done, errors = [], []
+        for r in replies:
+            try:
+                t = studio.comments.reply(
+                    name, int(r["thread_id"]), r.get("body", ""),
+                    resolve=r.get("resolve"), resolved_in=r.get("resolved_in"),
+                    author="Claude", via="mcp",
+                )
+                done.append({"thread_id": t["id"], "status": t["status"]})
+            except (KeyError, TypeError, ValueError, FileNotFoundError) as e:
+                errors.append({"reply": r, "error": str(e)})
+        return {"replied": done, "errors": errors}
+
+    @mcp.prompt()
+    def work_on_comments(name: str) -> str:
+        """Act on the open comments pinned to a design in the studio."""
+        return (
+            f"Work through the open comments on the partsmith design '{name}'.\n"
+            f"1. partsmith_get_feedback(name='{name}') for the open threads.\n"
+            f"2. partsmith_get_design(name='{name}') for the latest source and "
+            f"partsmith_list_vars(name='{name}'): a comment that only asks for a "
+            "different size may be a variable change (partsmith_set_vars).\n"
+            "3. For each thread, find what it points at (anchor.face_info, "
+            "point, normal) in the source. Comments are often short: make the "
+            "change the pin and the shape suggest, and ask in a reply when you "
+            "can't tell.\n"
+            f"4. Build the changed source with partsmith_modify_model(name='{name}', "
+            "save=True, message=...) -- one version for the batch, or one per "
+            "comment when they are independent -- and check it with "
+            "partsmith_render_multiview / partsmith_measure_model.\n"
+            "5. partsmith_reply_to_comments: say what changed and in which "
+            "version, resolve what is done (resolved_in = that version).\n"
+            "6. Tell the person which version to look at in the studio."
+        )
 
     return mcp

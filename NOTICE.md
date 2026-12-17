@@ -13,3 +13,15 @@ without intermediate abstractions present in cad-agent.
 
 Credit to the cad-agent author for the initial concept of wrapping
 build123d behind a REST/MCP surface for AI-agent consumption.
+
+## Vendored browser libraries (studio UI, v0.5.0)
+
+`src/web/vendor/vendor.js` bundles, unmodified and minified by
+`scripts/vendor-web.sh`:
+
+- [three.js](https://github.com/mrdoob/three.js) 0.187.0, MIT License,
+  copyright the three.js authors.
+- [Preact](https://github.com/preactjs/preact) 11.3.0, MIT License,
+  copyright Jason Miller.
+- [htm](https://github.com/developit/htm) 3.1.1, Apache License 2.0,
+  copyright Google LLC.

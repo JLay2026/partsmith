@@ -85,7 +85,9 @@ from pathlib import Path
 from typing import Annotated, Optional, Union
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -105,11 +107,19 @@ from .renderer import (
     render_section,
 )
 from .safe_paths import NAME_PATTERN, is_valid_name, safe_join
+from .studio import Studio
+from .vars_store import KEY_PATTERN, VarsError
 
 WORKSPACE = Path(os.environ.get("PARTSMITH_WORKSPACE", "/workspace"))
 RENDERS = Path(os.environ.get("PARTSMITH_RENDERS", "/renders"))
 WORKSPACE.mkdir(parents=True, exist_ok=True)
 RENDERS.mkdir(parents=True, exist_ok=True)
+# v0.5.0: where saved designs (with their variables and comments) live.
+# Defaults to the workspace, as before; point it at a backed-up folder.
+DESIGNS_DIR = Path(os.environ.get("PARTSMITH_DESIGNS_DIR") or WORKSPACE / "designs")
+# v0.5.0: serve the studio web UI at /ui/ (off unless asked for).
+UI_ENABLED = os.environ.get("PARTSMITH_UI", "0").strip().lower() in ("1", "true", "yes", "on")
+WEB_DIR = Path(__file__).parent / "web"
 
 MAX_REQUEST_BYTES = int(os.environ.get("PARTSMITH_MAX_BODY_BYTES", str(1 * 1024 * 1024)))
 
@@ -176,8 +186,9 @@ class BodySizeLimitMiddleware(BaseHTTPMiddleware):
 # ── App initialization ──────────────────────────────────
 
 engine = CADEngine(workspace=WORKSPACE)
-store = DesignStore(workspace=WORKSPACE)
-_mcp_server = build_mcp(engine, WORKSPACE, store)
+store = DesignStore(workspace=WORKSPACE, designs_dir=DESIGNS_DIR)
+studio = Studio(engine, store, RENDERS)
+_mcp_server = build_mcp(engine, WORKSPACE, store, studio)
 
 _mcp_server.settings.streamable_http_path = "/"
 # The MCP library's own Host check stays off: HostCheckMiddleware below
@@ -209,6 +220,11 @@ app.add_middleware(HostCheckMiddleware, allowed_hosts=ALLOWED_HOSTS)
 class CreateModelRequest(BaseModel):
     code: str = Field(..., max_length=MAX_REQUEST_BYTES)
     name: str = Field("default", pattern=NAME_PATTERN, max_length=64)
+    # v0.5.0: versions + variables (see Studio.run).
+    message: str = Field("", max_length=300)
+    save: Optional[bool] = None  # None = PARTSMITH_AUTOSAVE
+    variant_set: Optional[str] = Field(None, pattern=KEY_PATTERN)
+    variant: Optional[str] = Field(None, pattern=KEY_PATTERN)
 
 
 class RenderRequest(BaseModel):
@@ -275,6 +291,8 @@ class SaveDesignRequest(BaseModel):
     description: str = Field("", max_length=500)
     # v0.2.7: "auto" appends next unused version; int targets that slot.
     version: Union[int, str] = Field(default="auto")
+    # v0.5.0: one line on what changed, shown on the version timeline.
+    message: str = Field("", max_length=300)
 
 
 # ── Health ───────────────────────────────────────────────
@@ -286,9 +304,19 @@ def health():
 
 # ── Model lifecycle ──────────────────────────────────
 
+def _via(request: Optional[Request]) -> str:
+    """Who is calling: the studio UI says so in a header."""
+    if request is not None and request.headers.get("x-partsmith-client") == "ui":
+        return "ui"
+    return "rest"
+
+
 @app.post("/model/create")
-def create_model(req: CreateModelRequest):
-    result = engine.execute_code(req.code, req.name)
+def create_model(req: CreateModelRequest, request: Request):
+    result = studio.run(
+        req.code, req.name, message=req.message, via=_via(request), save=req.save,
+        variant_set=req.variant_set, variant=req.variant,
+    )
     if result["success"] and result["geometry"]:
         state = engine.get(req.name)
         if state and state.shape:
@@ -309,8 +337,8 @@ def create_model(req: CreateModelRequest):
 
 
 @app.post("/model/modify")
-def modify_model(req: CreateModelRequest):
-    return create_model(req)
+def modify_model(req: CreateModelRequest, request: Request):
+    return create_model(req, request)
 
 
 @app.get("/model/list")
@@ -543,10 +571,10 @@ def serve_workspace_file(filename: str):
 # ── v0.2.4 + v0.2.7: persistent design store (REST) ──────────────
 
 @app.post("/design/save")
-def save_design(req: SaveDesignRequest):
+def save_design(req: SaveDesignRequest, request: Request):
     """Save a design version. v0.2.7: optional version param."""
     geometry = None
-    execution_result = engine.execute_code(req.code, req.name)
+    execution_result = studio.run(req.code, req.name, save=False)
     if execution_result.get("success") and execution_result.get("geometry"):
         geometry = execution_result["geometry"]
 
@@ -557,6 +585,7 @@ def save_design(req: SaveDesignRequest):
             description=req.description,
             geometry=geometry,
             version=req.version,
+            **studio.provenance(req.name, execution_result, req.message, _via(request)),
         )
     except ValueError as e:
         raise HTTPException(400, str(e))
@@ -693,6 +722,211 @@ def load_and_execute_design(
     result["loaded_from"] = "design_store"
     result["design_metadata"] = metadata.to_dict()
     return result
+
+
+# ── v0.5.0: studio — history, meshes, comments, variables ──────
+
+class ThreadRequest(BaseModel):
+    body: str = Field(..., min_length=1, max_length=4000)
+    version: int = Field(..., ge=1)
+    point: list[float] = Field(..., min_length=3, max_length=3)
+    normal: Optional[list[float]] = Field(None, min_length=3, max_length=3)
+    face: Optional[int] = Field(None, ge=0)
+    variant: Optional[str] = Field(None, pattern=KEY_PATTERN)
+    author: str = Field("", max_length=64)
+
+
+class ReplyRequest(BaseModel):
+    body: str = Field("", max_length=4000)
+    resolve: Optional[bool] = None
+    resolved_in: Optional[int] = Field(None, ge=1)
+    author: str = Field("", max_length=64)
+
+
+class RebuildRequest(BaseModel):
+    message: str = Field("", max_length=300)
+
+
+class VarSetRequest(BaseModel):
+    """A whole variable set (PUT) — see vars_store for the shape."""
+    kind: str = Field("table", pattern=r"^(table|values)$")
+    description: str = Field("", max_length=500)
+    columns: list = Field(default_factory=list, max_length=200)
+    rows: list = Field(default_factory=list, max_length=200)
+    rebuild: bool = True
+
+
+class VarValuesRequest(BaseModel):
+    """Merge values (PATCH): {row: {col: v}} for a table, {col: v} for values."""
+    values: dict = Field(default_factory=dict)
+    kind: Optional[str] = Field(None, pattern=r"^(table|values)$")
+    description: Optional[str] = Field(None, max_length=500)
+    columns: Optional[list] = Field(None, max_length=200)
+    row_labels: Optional[dict] = None
+    rebuild: bool = True
+
+
+def _studio_call(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e))
+    except (ValueError, VarsError) as e:
+        raise HTTPException(400, str(e))
+    except RuntimeError as e:
+        raise HTTPException(422, str(e))
+    except OSError as e:
+        raise HTTPException(500, f"Write failed: {e}. Check the folder is writable by uid 1000.")
+
+
+@app.get("/studio/designs")
+def studio_designs():
+    """Every design, newest first, with comment counts and stale variables."""
+    return {"designs": studio.designs(), "ui": UI_ENABLED}
+
+
+@app.get("/design/{name}/history")
+def design_history(name: str):
+    """Every version with its message, source of change, parent and the
+    variable values it read (stale_vars: values that have changed since)."""
+    _validate_name(name)
+    return {"name": name, "history": _studio_call(studio.history, name)}
+
+
+@app.get("/design/{name}/mesh")
+def design_mesh(
+    name: str,
+    version: Optional[int] = Query(None, ge=1),
+    variant: Optional[str] = Query(None, pattern=KEY_PATTERN),
+):
+    """Browser mesh of a version (default latest), built with the values
+    it was saved with. Cached."""
+    _validate_name(name)
+    return _studio_call(studio.mesh, name, version, variant)
+
+
+@app.get("/design/{name}/thumbnail.png")
+def design_thumbnail(name: str, version: Optional[int] = Query(None, ge=1)):
+    """A version's thumbnail, once the studio has drawn one (else 404)."""
+    _validate_name(name)
+    png = _studio_call(studio.thumbnail, name, version)
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-cache"})
+
+
+@app.put("/design/{name}/thumbnail.png")
+async def put_design_thumbnail(
+    name: str, request: Request, version: Optional[int] = Query(None, ge=1),
+):
+    """Store a thumbnail the studio drew from the version's mesh."""
+    _validate_name(name)
+    png = await request.body()
+    if len(png) > 2_000_000:
+        raise HTTPException(413, "Thumbnail too large")
+    await run_in_threadpool(_studio_call, studio.save_thumbnail, name, version, png)
+    return {"saved": True}
+
+
+@app.post("/design/{name}/rebuild")
+def design_rebuild(name: str, req: RebuildRequest, request: Request):
+    """Build the latest source with current variable values as a new version."""
+    _validate_name(name)
+    return _studio_call(studio.rebuild, name, message=req.message, via=_via(request))
+
+
+@app.get("/design/{name}/comments")
+def design_comments(
+    name: str,
+    status: str = Query("all", pattern=r"^(open|resolved|all)$"),
+    faces: bool = True,
+):
+    """Comment threads (with the face each is pinned to, unless
+    faces=false). Parity with partsmith_get_feedback."""
+    _validate_name(name)
+    return _studio_call(studio.feedback, name, status=status, faces=faces)
+
+
+@app.post("/design/{name}/comments")
+def design_add_thread(name: str, req: ThreadRequest, request: Request):
+    _validate_name(name)
+    return _studio_call(
+        studio.comments.add_thread, name, req.body, req.version, req.point,
+        normal=req.normal, face=req.face, variant=req.variant, author=req.author,
+        via=_via(request),
+    )
+
+
+@app.post("/design/{name}/comments/{thread_id}")
+def design_reply(name: str, thread_id: int, req: ReplyRequest, request: Request):
+    """Reply to a thread and/or resolve (true) or reopen (false) it."""
+    _validate_name(name)
+    return _studio_call(
+        studio.comments.reply, name, thread_id, req.body, resolve=req.resolve,
+        resolved_in=req.resolved_in, author=req.author, via=_via(request),
+    )
+
+
+@app.delete("/design/{name}/comments/{thread_id}")
+def design_delete_thread(name: str, thread_id: int):
+    _validate_name(name)
+    if not _studio_call(studio.comments.delete_thread, name, thread_id):
+        raise HTTPException(404, f"No thread {thread_id} on {name}")
+    return {"deleted": True}
+
+
+@app.get("/design/{name}/vars")
+def list_design_vars(name: str):
+    """A design's variable sets. Parity with partsmith_list_vars."""
+    _validate_name(name)
+    return {"name": name, "sets": _studio_call(lambda: studio.vars_for(name).list_sets())}
+
+
+@app.put("/design/{name}/vars/{set_name}")
+def put_design_vars(name: str, set_name: str, req: VarSetRequest, request: Request):
+    """Create or replace one of a design's variable sets. When the latest
+    version read a value that changed, it is rebuilt as the next version
+    (rebuild=false only marks it out of date)."""
+    _validate_name(name)
+    data = req.model_dump()
+    rebuild = data.pop("rebuild")
+    return _studio_call(studio.put_vars, name, set_name, data, rebuild=rebuild, via=_via(request))
+
+
+@app.patch("/design/{name}/vars/{set_name}")
+def patch_design_vars(name: str, set_name: str, req: VarValuesRequest, request: Request):
+    """Merge values into a design's set (creating it, rows and columns as
+    needed) and rebuild like PUT. Parity with partsmith_set_vars."""
+    _validate_name(name)
+    return _studio_call(
+        studio.set_vars, name, set_name, req.values, rebuild=req.rebuild, via=_via(request),
+        kind=req.kind, description=req.description, columns=req.columns,
+        row_labels=req.row_labels,
+    )
+
+
+@app.delete("/design/{name}/vars/{set_name}")
+def delete_design_vars(name: str, set_name: str):
+    _validate_name(name)
+    if not _studio_call(studio.delete_vars, name, set_name):
+        raise HTTPException(404, f"Variable set not found: {set_name}")
+    return {"deleted": True}
+
+
+if UI_ENABLED:
+    @app.get("/", include_in_schema=False)
+    def _root_to_ui():
+        return RedirectResponse("/ui/")
+
+    class _UIFiles(StaticFiles):
+        """The studio's files, revalidated on every load (cheap: ETag ->
+        304), so a redeploy reaches open browsers on their next reload
+        instead of whenever a heuristic cache expires."""
+
+        def file_response(self, *args, **kwargs):
+            response = super().file_response(*args, **kwargs)
+            response.headers["Cache-Control"] = "no-cache"
+            return response
+
+    app.mount("/ui", _UIFiles(directory=WEB_DIR, html=True), name="ui")
 
 
 # ── v0.2: MCP transport mount ───────────────────

@@ -25,6 +25,11 @@ services:
       - partsmith-net
     ports:
       - "127.0.0.1:8123:8123"
+    # v0.5.0 studio (all optional): keep every build as a version, and
+    # serve the web UI at /ui/.
+    # environment:
+    #   PARTSMITH_AUTOSAVE: "1"
+    #   PARTSMITH_UI: "1"
     volumes:
       - ./workspace:/workspace
       - ./renders:/renders
