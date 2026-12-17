@@ -258,6 +258,8 @@ class ExportRequest(BaseModel):
     # Multi-part designs: one part, in print orientation unless as_modeled.
     part: Optional[str] = Field(None, pattern=PART_PATTERN)
     as_modeled: bool = False
+    # Every part laid flat, side by side, in one 3MF (no bed size).
+    all_parts: bool = False
 
 
 class PlateExportRequest(BaseModel):
@@ -491,7 +493,8 @@ def render_all_endpoint(req: RenderRequest):
 @app.post("/export")
 def export_model(req: ExportRequest):
     try:
-        path = engine.export(req.name, req.format, part=req.part, as_modeled=req.as_modeled)
+        path = engine.export(req.name, req.format, part=req.part, as_modeled=req.as_modeled,
+                             all_parts=req.all_parts)
     except (ValueError, RuntimeError) as e:
         raise HTTPException(400, str(e))
     except OSError as e:
@@ -854,13 +857,16 @@ def design_export(
     part: Optional[str] = Query(None, pattern=PART_PATTERN),
     format: str = Query("stl", pattern=r"^(stl|step|3mf)$"),
     as_modeled: bool = False,
+    all_parts: bool = False,
 ):
     """A saved version (default latest), or one part of it, as a file.
-    A part stands on the bed in its print orientation unless as_modeled."""
+    A part stands on the bed in its print orientation unless as_modeled.
+    ``all_parts`` (3MF): every part laid flat, side by side, one object
+    each -- no bed size; plates are laid out in the slicer."""
     _validate_name(name)
     path = _studio_call(
         studio.export_version, name, version, variant, part=part, format=format,
-        as_modeled=as_modeled,
+        as_modeled=as_modeled, all_parts=all_parts,
     )
     return FileResponse(path, filename=path.name, media_type=_MEDIA[format])
 
@@ -876,23 +882,6 @@ def design_fit(
     assembled. Slow the first time (booleans), then cached."""
     _validate_name(name)
     return _studio_call(studio.fit_version, name, version, variant, min_clearance_mm)
-
-
-@app.get("/design/{name}/plate")
-def design_plate(
-    name: str,
-    version: Optional[int] = Query(None, ge=1),
-    variant: Optional[str] = Query(None, pattern=KEY_PATTERN),
-    gap_mm: float = Query(5.0, ge=0.0, le=100.0),
-):
-    """Every part of a saved version on one 3MF plate, each in its print
-    orientation. Placements in the X-Partsmith-Plate header."""
-    _validate_name(name)
-    path, info = _studio_call(studio.plate_version, name, version, variant, gap_mm=gap_mm)
-    return FileResponse(
-        path, filename=path.name, media_type="model/3mf",
-        headers={"X-Partsmith-Plate": json.dumps(info, separators=(",", ":"))},
-    )
 
 
 @app.get("/design/{name}/thumbnail.png")

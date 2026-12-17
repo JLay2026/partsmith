@@ -418,6 +418,7 @@ def build_mcp(
         format: str = "stl",
         part: Optional[str] = None,
         as_modeled: bool = False,
+        all_parts: bool = False,
     ) -> dict:
         """Export a loaded model to STL, STEP, or 3MF.
 
@@ -425,7 +426,10 @@ def build_mcp(
         in its print orientation (its ``print_rotation``, else lying on its
         largest flat face), so the file is ready to slice; ``as_modeled=True`` keeps it where it
         sits in the assembly. Without ``part`` the whole assembly is
-        exported as modeled.
+        exported as modeled. ``all_parts=True`` with format "3mf" writes
+        every part laid flat, side by side, one named object each
+        (``{name}_{part}``), ready to lay out on plates in the slicer;
+        nothing here checks a bed size.
 
         Returns a file-delivery dict (v0.3.5):
             filename, content_type, size_bytes, sha256, inline,
@@ -446,7 +450,8 @@ def build_mcp(
                 "error": f"Unsupported format '{format}'. Use stl, step, or 3mf."
             }
         try:
-            path = engine.export(name, format, part=part, as_modeled=as_modeled)
+            path = engine.export(name, format, part=part, as_modeled=as_modeled,
+                                 all_parts=all_parts)
         except (ValueError, RuntimeError) as e:
             return {"error": str(e)}
         except OSError as e:
@@ -473,14 +478,8 @@ def build_mcp(
         layout: str = "arrange",
         gap_mm: float = 5.0,
         bed_mm: Optional[list[float]] = None,
-        split_parts: bool = True,
     ) -> dict:
         """v0.4.0: export several loaded models as ONE standard 3MF plate.
-
-        A model made of ``parts(...)`` goes on the plate part by part,
-        each standing in its print orientation (named ``{model}_{part}``),
-        unless ``split_parts=False``. One multi-part name is a whole
-        design's print plate.
 
         Each model becomes a separate, named object -- the slicer
         (Bambu Studio, OrcaSlicer, ...) imports them as separate parts on
@@ -519,7 +518,6 @@ def build_mcp(
         try:
             path, info = engine.export_plate(
                 names, bed_mm=bed_mm, layout=layout, gap_mm=gap_mm,
-                split_parts=split_parts,
             )
         except ValueError as e:
             return {"error": str(e)}

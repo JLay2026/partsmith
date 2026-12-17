@@ -448,8 +448,8 @@ function PartsList({ name, version, variant, mesh, viewer, hidden, setHidden }) 
   });
   const file = (p, fmt) => `${BASE}/design/${encodeURIComponent(name)}/export?` + new URLSearchParams(
     { version, part: p, format: fmt, ...(variant ? { variant } : {}) });
-  const plate = `${BASE}/design/${encodeURIComponent(name)}/plate?` + new URLSearchParams(
-    { version, ...(variant ? { variant } : {}) });
+  const allParts = `${BASE}/design/${encodeURIComponent(name)}/export?` + new URLSearchParams(
+    { version, all_parts: "true", format: "3mf", ...(variant ? { variant } : {}) });
   const stop = (e) => e.stopPropagation();
   return html`<div class=${"parts-list" + (open ? "" : " closed")} onPointerDown=${stop} onPointerUp=${stop} onWheel=${stop}>
     <button class="parts-head" onClick=${flipOpen}>
@@ -462,7 +462,7 @@ function PartsList({ name, version, variant, mesh, viewer, hidden, setHidden }) 
       <a class="dl" href=${file(p.name, "stl")} title="STL, laid flat for printing" download>STL</a>
       <a class="dl" href=${file(p.name, "3mf")} title="3MF, laid flat for printing" download>3MF</a>
     </li>`)}</ul>
-    <a class="plate" href=${plate} download title="Every part on one plate, each laid flat for printing">Plate 3MF · all parts</a>`}
+    <a class="all" href=${allParts} download title="Every part laid flat, side by side, one object each: lay them out on plates in the slicer or Parsec">All parts · 3MF</a>`}
   </div>`;
 }
 

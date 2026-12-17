@@ -69,10 +69,12 @@ behave as before. No dependency changes.
   /analyze/assembly` (loaded model) and `GET /design/{name}/fit` (saved
   version, cached) check each close pair of parts as assembled
   (`interferes` / `tight` / `touching` / `clear`); the studio's Fit tab
-  shows a pair on its own with the overlap boxed. Print plates:
-  `partsmith_export_plate` places multi-part models part by part, laid
-  flat (`split_parts`, default true); `GET /design/{name}/plate` for a
-  saved version, also a "Plate 3MF" link in the studio's parts list.
+  shows a pair on its own with the overlap boxed.
+- **All parts in one 3MF**: `all_parts=true` (format 3mf) on
+  `partsmith_export`, `/export` and `/design/{name}/export` writes every
+  part laid flat, side by side, one named object each ("All parts ·
+  3MF" in the studio's parts list). No bed size is checked: laying parts
+  out on plates belongs to the slicer or a print planner.
 - Studio comments: `C` then click, or Alt-click, opens the comment box
   on the model beside its pin with the cursor in it (Enter posts, Esc
   cancels); it follows the camera.

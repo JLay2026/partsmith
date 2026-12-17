@@ -8,7 +8,6 @@ save=True; it runs with PARTSMITH_UI=1 for the page check.
 """
 
 import base64
-import json
 
 import requests
 
@@ -187,14 +186,16 @@ def test_multi_part_design_over_rest_and_mcp(partsmith_url):
         assert "different parts" in _tool(url, "partsmith_check_assembly", name="ci-studio-box",
                                           part_a="lid", part_b="lid")["error"]
 
-        # The whole design as a print plate, part by part.
-        plate = requests.get(f"{url}/design/ci-studio-box/plate", timeout=120)
-        assert plate.status_code == 200 and plate.content[:2] == b"PK"
-        names = [p["name"] for p in json.loads(plate.headers["x-partsmith-plate"])["placements"]]
-        assert names == ["ci-studio-box_v1_body", "ci-studio-box_v1_lid"]
-        out = _tool(url, "partsmith_export_plate", names=["ci-studio-box"])
-        assert [p["name"] for p in out["plate"]["placements"]] == [
-            "ci-studio-box_body", "ci-studio-box_lid"]
+        # Every part in one 3MF, laid flat side by side: REST (saved
+        # version) and MCP (loaded model).
+        f = requests.get(f"{url}/design/ci-studio-box/export?all_parts=true&format=3mf",
+                         timeout=120)
+        assert f.status_code == 200 and f.content[:2] == b"PK"
+        assert "ci-studio-box_v1_parts.3mf" in f.headers["content-disposition"]
+        out = _tool(url, "partsmith_export", name="ci-studio-box", format="3mf", all_parts=True)
+        assert out["filename"] == "ci-studio-box_parts.3mf"
+        assert "use format 3mf" in _tool(url, "partsmith_export", name="ci-studio-box",
+                                         format="stl", all_parts=True)["error"]
     finally:
         requests.delete(f"{url}/design/ci-studio-box", timeout=30)
 

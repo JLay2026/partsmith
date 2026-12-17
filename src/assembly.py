@@ -437,7 +437,20 @@ def check_parts(
     }
 
 
-def plate_parts(prefix: str, specs: list[PartSpec]) -> list[tuple[str, Any]]:
-    """Each part standing on the bed in its print orientation, named
-    ``{prefix}_{part}``, for a print plate."""
-    return [(f"{prefix}_{p.name}", print_orient(p)[0]) for p in specs]
+def side_by_side(prefix: str, specs: list[PartSpec], gap_mm: float = 5.0) -> list[tuple]:
+    """Every part laid flat in its print orientation, placed in a row
+    along X ``gap_mm`` apart and centred on the origin, as
+    ``[(f"{prefix}_{part}", shape, offset_xyz)]`` for one 3MF. No bed
+    size: laying parts out on plates is the slicer's (or Parsec's) job."""
+    if not specs:
+        raise ValueError(
+            "all_parts needs a design made of parts(...); this one is a single shape"
+        )
+    row, x = [], 0.0
+    for p in specs:
+        shape = print_orient(p)[0]
+        bb = shape.bounding_box()
+        row.append((f"{prefix}_{p.name}", shape, [x - bb.min.X, -(bb.min.Y + bb.max.Y) / 2, 0.0]))
+        x += bb.size.X + gap_mm
+    shift = (x - gap_mm) / 2
+    return [(n, s, (o[0] - shift, o[1], o[2])) for n, s, o in row]

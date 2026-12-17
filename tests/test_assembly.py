@@ -176,7 +176,7 @@ result = parts(body=body,
     assert not bad["success"] and "step must be" in bad["error"]
 
 
-# ── fit between parts, plate (A3) ─────────────────────────
+# ── fit between parts, all parts in one 3MF (A3) ──────────
 
 def test_check_parts_names_each_pair(engine):
     from src.assembly import check_parts
@@ -208,14 +208,35 @@ result = parts(body=body, lid=lid, latch=latch, plug=plug, far=far, gap=gap)
         check_parts(specs[:1])
 
 
-def test_plate_splits_parts_in_print_orientation(engine):
+def test_all_parts_laid_flat_side_by_side_without_a_bed(engine):
+    import zipfile
+
+    from src.assembly import side_by_side
+
+    # Longer than any bed: nothing checks a bed size.
     engine.execute_code(
-        BOX + "result = parts(body=body, lid=as_part(lid, print_rotation=(180, 0, 0)))", "box")
-    path, info = engine.export_plate(["box"])
-    assert path.suffix == ".3mf"
-    by = {p["name"]: p for p in info["placements"]}
-    assert set(by) == {"box_body", "box_lid"}
-    # The lid stands on the bed (z from 0), not up at its assembled 30 mm.
-    assert by["box_lid"]["bbox_min_mm"][2] == 0.0 and by["box_lid"]["bbox_max_mm"][2] == 3.0
-    _, whole = engine.export_plate(["box"], split_parts=False)
-    assert [p["name"] for p in whole["placements"]] == ["box"]
+        BOX + "big = Pos(0, 0, 40) * Box(600, 20, 10, align=(Align.CENTER,) * 2 + (Align.MIN,))\n"
+        "result = parts(body=body, lid=as_part(lid, print_rotation=(180, 0, 0)), big=big)", "box")
+    specs = engine.get("box").parts
+    row = side_by_side("box", specs, gap_mm=5)
+    assert [n for n, _, _ in row] == ["box_body", "box_lid", "box_big"]
+    boxes = []
+    for _, shape, off in row:
+        bb = shape.bounding_box()
+        boxes.append((bb.min.X + off[0], bb.max.X + off[0], bb.min.Z + off[2], bb.max.Z + off[2]))
+    # Each lies on z = 0 (the lid too, not up at its assembled 30 mm) ...
+    assert all(round(b[2], 6) == 0.0 for b in boxes) and round(boxes[1][3], 3) == 3.0
+    # ... in a row 5 mm apart, centred on the origin.
+    assert [round(boxes[i + 1][0] - boxes[i][1], 3) for i in range(2)] == [5.0, 5.0]
+    assert abs(boxes[0][0] + boxes[-1][1]) < 1e-6
+
+    path = engine.export("box", "3mf", all_parts=True)
+    assert path.name == "box_parts.3mf"
+    model = zipfile.ZipFile(path).read("3D/3dmodel.model").decode()
+    assert all(f'name="box_{p}"' in model for p in ("body", "lid", "big"))
+    for bad in ({"format": "stl"}, {"part": "lid"}, {"as_modeled": True}):
+        with pytest.raises(ValueError, match="all_parts"):
+            engine.export("box", **{"format": "3mf", **bad}, all_parts=True)
+    engine.execute_code("result = Box(1, 1, 1)", "one")
+    with pytest.raises(ValueError, match="single shape"):
+        engine.export("one", "3mf", all_parts=True)

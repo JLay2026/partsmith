@@ -279,9 +279,11 @@ env vars below.
   `interferes`, `tight` (under `min_clearance_mm`), `touching` (seated,
   usually intended) or `clear`, with where and how much. The studio's Fit
   tab runs it and shows each pair on its own with the overlap boxed.
-  `partsmith_export_plate` puts a multi-part model on the plate part by
-  part, each laid flat for printing (`split_parts=false` for the whole
-  thing); `GET /design/{name}/plate` does the same for a saved version.
+  `all_parts=true` (3MF) on `partsmith_export` / `/export` /
+  `/design/{name}/export` writes every part laid flat, side by side, one
+  named object each, ready to lay out on plates in the slicer (or
+  Parsec); it checks no bed size. The studio's parts list links it as
+  "All parts · 3MF".
 - **Studio UI** (`PARTSMITH_UI=1`, served at `/ui/`): every design with
   a thumbnail; a design page with a 3D viewer (faces + edges, Z up, mm),
   a version timeline (←/→ to step), a ghost overlay to compare two
@@ -333,9 +335,8 @@ env vars below.
 | `/design/{name}/comments/{id}` | POST / DELETE | Reply, resolve or reopen / delete a thread | v0.5.0 |
 | `/design/{name}/vars` | GET | The design's variable sets | v0.5.0 |
 | `/design/{name}/vars/{set}` | PATCH / PUT / DELETE | Merge values / replace a set / delete it; rebuilds the latest version when it read a changed value (`rebuild=false` to skip) | v0.5.0 |
-| `/design/{name}/export` | GET | A saved version (`?version=&variant=`) or one `part` of it as STL / STEP / 3MF (`format`); a part is laid flat for printing unless `as_modeled=true` | v0.5.0 |
+| `/design/{name}/export` | GET | A saved version (`?version=&variant=`) or one `part` of it as STL / STEP / 3MF (`format`); a part is laid flat for printing unless `as_modeled=true`; `all_parts=true` (3MF) gives every part laid flat side by side | v0.5.0 |
 | `/design/{name}/fit` | GET | Fit between a saved version's parts (`?version=&variant=&min_clearance_mm=`), cached | v0.5.0 |
-| `/design/{name}/plate` | GET | Every part of a saved version on one 3MF plate, each laid flat; placements in `X-Partsmith-Plate` | v0.5.0 |
 | `/export`, `/model/{name}/measure`, `/render/3d`, `/analyze/printability` | | + `part` for one part of a multi-part design (`/export` also `as_modeled`) | v0.5.0 |
 | `/ui/` | GET | Studio web UI (only with `PARTSMITH_UI=1`) | v0.5.0 |
 

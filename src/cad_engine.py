@@ -343,17 +343,23 @@ class CADEngine:
         format: str = "stl",
         part: Optional[str] = None,
         as_modeled: bool = False,
+        all_parts: bool = False,
     ) -> Path:
         """Write the model (or one ``part`` of it) to the workspace.
 
         A part is exported standing on the bed in its print orientation
         (``as_modeled=True`` keeps where it sits in the assembly).
+        ``all_parts`` (3MF): every part laid flat, side by side, one
+        object each, as ``{name}_parts.3mf``.
         """
         state = self.get(name)
         if state is None or state.shape is None:
             raise ValueError(f"No model '{name or 'active'}' available")
         shape = state.shape
         stem = state.name
+        if all_parts:
+            return write_all_parts(state.parts, state.name, f"{state.name}_parts", format,
+                                   self.workspace, part=part, as_modeled=as_modeled)
         if part:
             from .assembly import find_part, print_orient
             spec = find_part(state.parts, part)
@@ -385,7 +391,6 @@ class CADEngine:
         bed_mm: Optional[list[float]] = None,
         layout: str = "arrange",
         gap_mm: float = 5.0,
-        split_parts: bool = True,
     ) -> tuple[Path, dict]:
         """v0.4.0 (#26): several loaded models as one standard 3MF plate.
 
@@ -394,12 +399,8 @@ class CADEngine:
         See plate_export for details. Raises ValueError if a model is
         missing, names repeat, or the parts can't be placed on the bed.
         Returns (path, placement info).
-
-        ``split_parts`` (default): a model made of ``parts(...)`` goes on
-        the plate part by part, each in its print orientation, named
-        ``{model}_{part}``; False places it whole, as modeled.
         """
-        from .assembly import plate_parts
+        from .plate_export import plan_plate, plate_filename, write_3mf
 
         if not names:
             raise ValueError("names must list at least one model")
@@ -414,26 +415,32 @@ class CADEngine:
                 raise ValueError(f"No model '{n}' available")
             if Path(state.name).name != state.name:
                 raise ValueError(f"Unsafe model name: {state.name!r}")
-            if split_parts and state.parts:
-                parts.extend(plate_parts(state.name, state.parts))
-            else:
-                parts.append((state.name, state.shape))
-        return self._plate(parts, names, bed_mm, layout, gap_mm)
+            parts.append((state.name, state.shape))
 
-    def _plate(self, parts, names, bed_mm, layout, gap_mm) -> tuple[Path, dict]:
-        from .plate_export import plan_plate, plate_filename, write_3mf
-
-        if len(parts) > 64:
-            raise ValueError("at most 64 objects per plate")
         info = plan_plate(parts, bed_mm=bed_mm, layout=layout, gap_mm=gap_mm)
-        path = safe_join(self.workspace, plate_filename(list(names)))
+        path = safe_join(self.workspace, plate_filename([n for n, _ in parts]))
         offsets = [p["offset_mm"] for p in info["placements"]]
         write_3mf([(n, s, o) for (n, s), o in zip(parts, offsets)], path)
         return path, info
 
 
-def write_shape(shape: Any, stem: str, format: str, workspace: Path) -> Path:
-    """Write one shape as ``{workspace}/{stem}.{format}`` (stl, step, 3mf)."""
+def write_all_parts(specs, prefix: str, stem: str, format: str, workspace: Path,
+                    part: Optional[str] = None, as_modeled: bool = False) -> Path:
+    """Every part of a multi-part model in one 3MF, laid flat side by side
+    (assembly.side_by_side), as ``{workspace}/{stem}.3mf``."""
+    from .assembly import side_by_side
+
+    if part or as_modeled:
+        raise ValueError("all_parts exports every part laid flat: leave out part and as_modeled")
+    if format != "3mf":
+        raise ValueError("all_parts writes one 3MF with an object per part: use format 3mf")
+    return write_shape(None, stem, format, workspace, objects=side_by_side(prefix, specs))
+
+
+def write_shape(shape: Any, stem: str, format: str, workspace: Path,
+                objects: Optional[list] = None) -> Path:
+    """Write one shape as ``{workspace}/{stem}.{format}`` (stl, step, 3mf);
+    for 3MF, ``objects`` [(name, shape, offset)] writes several instead."""
     # Defense-in-depth: even though server.py validates `name` at the
     # request layer, refuse anything that could escape the workspace.
     # The stem comes from validated names, so this is belt+braces.
@@ -455,7 +462,7 @@ def write_shape(shape: Any, stem: str, format: str, workspace: Path) -> Path:
         # ImportError fallback silently wrote an STL for every 3MF
         # request. Mesher writes a real 3MF.
         from .plate_export import write_3mf
-        write_3mf([(safe_name, shape, (0.0, 0.0, 0.0))], path)
+        write_3mf(objects or [(safe_name, shape, (0.0, 0.0, 0.0))], path)
     else:
         raise ValueError(f"Unsupported format: {format}")
     return path

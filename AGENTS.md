@@ -13,7 +13,9 @@ changes there.
 - `src/cad_engine.py`: runs build123d code (`build`, `execute_code`),
   one build at a time; `write_shape` writes STL/STEP/3MF.
 - `src/assembly.py`: multi-part designs (`parts`, `as_part`, print
-  orientation, motions, fit between parts, part plates).
+  orientation, motions, fit between parts, all parts side by side).
+  Studio features don't check bed size; `export_plate` and `bed_fit` are
+  upstream's and stay as they are.
   `ModelState.parts` is None for a single shape. Motion kinds are
   mirrored in `src/web/viewer.js` (`motionMatrix`): change both together.
 - Studio (opt-in): `src/studio.py` (versions, meshes, exports of saved

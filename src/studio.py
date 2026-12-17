@@ -244,14 +244,17 @@ class Studio:
         part: Optional[str] = None,
         format: str = "stl",
         as_modeled: bool = False,
+        all_parts: bool = False,
     ) -> Path:
         """Write a saved version (or one part of it) to the workspace.
 
         A part comes out standing on the bed in its print orientation,
         unless ``as_modeled``. Named ``{name}_v{N}[_{part}].{format}``.
+        ``all_parts`` (3MF): every part laid flat side by side, as
+        ``{name}_v{N}[_{variant}]_parts.3mf``.
         """
         from .assembly import find_part, print_orient
-        from .cad_engine import write_shape
+        from .cad_engine import write_all_parts, write_shape
 
         if format not in ("stl", "step", "3mf"):
             raise ValueError("format must be stl, step or 3mf")
@@ -260,6 +263,9 @@ class Studio:
         stem = f"{name}_v{meta.version}"
         if variant and meta.variant_set:
             stem += f"_{variant}"
+        if all_parts:
+            return write_all_parts(parts, name, stem + "_parts", format, self.engine.workspace,
+                                   part=part, as_modeled=as_modeled)
         if part:
             spec = find_part(parts, part)
             shape = spec.shape if as_modeled else print_orient(spec)[0]
@@ -292,24 +298,6 @@ class Studio:
             except OSError:
                 pass
         return out
-
-    def plate_version(
-        self,
-        name: str,
-        version: Optional[int] = None,
-        variant: Optional[str] = None,
-        bed_mm: Optional[list] = None,
-        gap_mm: float = 5.0,
-    ) -> tuple[Path, dict]:
-        """Every part of a saved version on one 3MF plate, each standing in
-        its print orientation, laid out side by side."""
-        from .assembly import plate_parts
-
-        with _DERIVE_LOCK:
-            shape, meta, variant, parts = self.build_version(name, version, variant)
-        stem = f"{name}_v{meta.version}" + (f"_{variant}" if variant and meta.variant_set else "")
-        items = plate_parts(stem, parts) if parts else [(stem, shape)]
-        return self.engine._plate(items, [stem], bed_mm, "arrange", gap_mm)
 
     def forget(self, name: str, version: Optional[int] = None) -> None:
         """Drop cached meshes, thumbnails and fit checks of a deleted design
