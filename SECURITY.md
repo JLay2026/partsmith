@@ -87,9 +87,21 @@ last line of defense:
   as the REST layer — anything past your reverse proxy reaches both
   surfaces equally. Both wrap the same `CADEngine` instance so the
   blast radius is identical.
-- DNS-rebinding protection on the MCP transport is disabled, because
-  the server is reached through a proxy's hostname. This is safe only
-  behind the perimeter.
+- **Host allow-list.** Every request, REST and `/mcp` alike, must carry
+  a Host header named in `PARTSMITH_ALLOWED_HOSTS` or it is answered
+  with 421 before any route runs. Unset, the list is `localhost`,
+  `127.0.0.1`, `[::1]` and `partsmith` (the compose service name). This
+  is what stops DNS rebinding: a web page that re-points its own domain
+  at a loopback port still sends that domain as Host. If clients reach
+  partsmith through a proxy that forwards the public hostname as Host
+  (Caddy does by default), add that hostname:
+  `PARTSMITH_ALLOWED_HOSTS=cad.example.com,localhost,127.0.0.1`.
+  `*.example.com` matches subdomains. `*` turns the check off; use it
+  only where the port is unreachable from any browser. The check is not
+  authentication: a client that can reach the port and send an allowed
+  Host still gets code execution.
+- The MCP library's own DNS-rebinding setting stays disabled; the
+  allow-list above covers `/mcp` and REST with one control.
 - The entrypoint trusts `X-Forwarded-*` headers from any source, so
   that redirects keep the proxy's scheme. This too assumes the port is
   reachable only from the proxy.
