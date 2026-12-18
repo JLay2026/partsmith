@@ -4,7 +4,7 @@ All notable changes to [JLay2026/partsmith](https://github.com/JLay2026/partsmit
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
 
-## [Unreleased]
+## [0.5.0] — 2026-12-17
 
 Host allow-list (breaking for proxied deployments, see below), name and
 path hardening, plus documentation, artwork and one render colour. No
@@ -55,8 +55,12 @@ dependency changes.
 - README, ROADMAP and this file describe a generic deployment (Debian
   and Docker behind an authenticating proxy or MCP gateway) in place of
   one specific home setup; links to repositories that are not public are
-  gone. README examples use 0.4.5.
-- ROADMAP is current to 0.4.5.
+  gone. README examples use 0.5.0.
+- ROADMAP is current to 0.5.0. This release takes the 0.5.0 number, so
+  the review-grade renderer (#14) moves to 0.6.0 and Bambu Connect to
+  0.7+.
+- `docs/ARCHITECTURE.md` describes the Host allow-list and the two new
+  modules, `safe_paths.py` and `host_check.py`.
 - README and `docs/ARCHITECTURE.md` show the request path as a diagram,
   light or dark to match the reader's theme, in place of a text sketch.
   `docs/architecture.py` generates both SVG files.
