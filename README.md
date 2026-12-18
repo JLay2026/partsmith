@@ -282,6 +282,7 @@ with the same auth headers.
 | `PARTSMITH_RENDERS` | `/renders` | Where rendered PNGs are cached |
 | `PARTSMITH_HOST` | `0.0.0.0` | Server bind address |
 | `PARTSMITH_PORT` | `8123` | Server bind port |
+| `PARTSMITH_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1],partsmith` | Host names (no ports) the server answers to; any other Host gets 421. Add your proxy's public hostname. `*.example.com` matches subdomains; `*` disables the check. See [SECURITY.md](SECURITY.md). |
 | `PARTSMITH_MAX_BODY_BYTES` | `1048576` (1 MiB) | Reject REST requests larger than this. `/mcp` is exempt. |
 | `PARTSMITH_INLINE_MAX_BYTES` | `8388608` (8 MiB) | MCP file payloads above this return a `url_path` instead of inlining. |
 | `PARTSMITH_BED_MM` | `256,256,256` (Bambu X1C) | Build volume `x,y,z` in mm for the printability bed-fit check. Per-call `bed_mm` overrides it. |
@@ -324,7 +325,11 @@ Two GitHub Actions workflows run on every PR + push to main:
 ## Deploy
 
 Keep the container's port on loopback or a private Docker network, and
-put something that authenticates in front of it. Two patterns work:
+put something that authenticates in front of it. partsmith answers only
+to the Host names in `PARTSMITH_ALLOWED_HOSTS` (loopback names and
+`partsmith` by default); if your proxy forwards its public hostname as
+the Host header, add that hostname or every request returns 421. Two
+patterns work:
 
 - **A reverse proxy** (Caddy, nginx, Traefik) that terminates TLS,
   authenticates, and forwards both `/` (REST) and `/mcp/` (MCP) to port

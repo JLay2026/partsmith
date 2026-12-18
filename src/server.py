@@ -68,6 +68,11 @@ v0.4.0 (issue #26):
 - Plate export. POST /export/plate + partsmith_export_plate: several
   models in one standard 3MF, laid out side by side (or as modeled).
   Also fixes `format="3mf"` exports, which silently wrote STL since v0.1.
+
+Unreleased:
+- Host allow-list for the whole app (`src/host_check.py`,
+  `PARTSMITH_ALLOWED_HOSTS`): REST and `/mcp` refuse a Host header that
+  is not listed, which closes DNS rebinding against a loopback port.
 """
 
 from __future__ import annotations
@@ -89,6 +94,7 @@ from . import __version__
 from .cad_engine import CADEngine
 from .design_store import DesignStore, versioned_name_warning
 from .fit_check import check_fit
+from .host_check import HostCheckMiddleware, parse_allowed_hosts
 from .mcp_transport import build_mcp
 from .printability import analyze as analyze_printability
 from .renderer import (
@@ -106,6 +112,10 @@ WORKSPACE.mkdir(parents=True, exist_ok=True)
 RENDERS.mkdir(parents=True, exist_ok=True)
 
 MAX_REQUEST_BYTES = int(os.environ.get("PARTSMITH_MAX_BODY_BYTES", str(1 * 1024 * 1024)))
+
+# Host names (no ports) the server answers to. Unset: loopback names and
+# the compose service name only. See src/host_check.py and SECURITY.md.
+ALLOWED_HOSTS = parse_allowed_hosts(os.environ.get("PARTSMITH_ALLOWED_HOSTS"))
 
 _ALLOWED_EXPORT_EXTS = frozenset(("stl", "step", "3mf"))
 
@@ -170,6 +180,8 @@ store = DesignStore(workspace=WORKSPACE)
 _mcp_server = build_mcp(engine, WORKSPACE, store)
 
 _mcp_server.settings.streamable_http_path = "/"
+# The MCP library's own Host check stays off: HostCheckMiddleware below
+# covers /mcp and REST with one list, so there is a single control.
 _mcp_server.settings.transport_security = TransportSecuritySettings(
     enable_dns_rebinding_protection=False,
 )
@@ -187,6 +199,9 @@ async def _lifespan(_app: FastAPI):
 
 app = FastAPI(title="partsmith", version=__version__, lifespan=_lifespan)
 app.add_middleware(BodySizeLimitMiddleware)
+# Added last, so it is outermost: a refused Host never reaches a route,
+# the body-size check, or the mounted MCP app.
+app.add_middleware(HostCheckMiddleware, allowed_hosts=ALLOWED_HOSTS)
 
 
 # ── Request schemas ─────────────────────────────────────
