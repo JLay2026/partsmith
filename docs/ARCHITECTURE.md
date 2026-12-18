@@ -1,7 +1,7 @@
 # partsmith architecture
 
-**Status:** Current as of v0.4.5
-**Date:** 2026-12-11
+**Status:** Current as of v0.5.0
+**Date:** 2026-12-17
 **Related:** [`README.md`](../README.md) (tool and endpoint tables),
 [`SECURITY.md`](../SECURITY.md) (threat model), [`ROADMAP.md`](../ROADMAP.md)
 (direction), [`CHANGELOG.md`](../CHANGELOG.md) (why each release changed what it did)
@@ -35,17 +35,18 @@ created over one protocol is visible to the other because both hold the same
 the FastMCP server were each earned by a deploy failure in v0.2.x and are
 guarded by the integration suite: the session manager runs inside FastAPI's
 lifespan; `streamable_http_path` is `/` so the URL is `/mcp/` and not
-`/mcp/mcp`; DNS-rebinding protection is off, because the server is reached by
-a proxy's hostname and never by `localhost`; and `stateless_http` with
-`json_response` replaces the stateful long-poll that hung strict clients.
+`/mcp/mcp`; the library's own DNS-rebinding protection is off, because one
+Host allow-list for the whole app (`host_check.py`, section 6) covers `/mcp`
+and REST together; and `stateless_http` with `json_response` replaces the
+stateful long-poll that hung strict clients.
 
 ## 2. Components
 
-About 3,900 lines of Python in eleven modules under `src/`.
+About 4,000 lines of Python in thirteen modules under `src/`.
 
 | Module | Holds | Depends on |
 |---|---|---|
-| `server.py` | The FastAPI app, request schemas, every REST route, the body-size middleware, the MCP mount | all of the below |
+| `server.py` | The FastAPI app, request schemas, every REST route, the Host allow-list and body-size middleware, the MCP mount | all of the below |
 | `mcp_transport.py` | `build_mcp()`: the 21 `partsmith_*` tools, the file-response contract (section 5), the opt-in preview | engine, store, renderer, analysis modules |
 | `cad_engine.py` | `CADEngine`: code execution, the model registry, measure, export | build123d |
 | `design_store.py` | `DesignStore`: versioned source on disk, diff, the versioned-name warning | standard library only |
@@ -55,11 +56,13 @@ About 3,900 lines of Python in eleven modules under `src/`.
 | `fit_check.py` | Interference and clearance between two models | the B-rep kernel already loaded |
 | `plate_export.py` | Several models as one 3MF, with placement | build123d `Mesher`, `bed_fit` |
 | `partsmith_helpers.py` | Seven helpers injected into the execution namespace | build123d |
+| `safe_paths.py` | The one name check (`is_valid_name`) and the one contained path join (`safe_join`) | standard library only |
+| `host_check.py` | `HostCheckMiddleware`: refuses any Host not in `PARTSMITH_ALLOWED_HOSTS` | standard library only |
 | `__init__.py` | `__version__`, the single source the release guard checks | none |
 
-`design_store.py` and `bed_fit.py` import nothing heavy on purpose: their
-tests run in the lightweight CI job without build123d or OpenCascade
-installed.
+`design_store.py`, `bed_fit.py`, `safe_paths.py` and `host_check.py` import
+nothing heavy on purpose: their tests run in the lightweight CI job without
+build123d or OpenCascade installed.
 
 ## 3. State
 
@@ -126,7 +129,7 @@ cap, because legitimate MCP traffic exceeds it.
 |---|---|
 | Perimeter (proxy or gateway) | Authentication, TLS, who may reach the port at all |
 | Container | uid 1000, all capabilities dropped, `no-new-privileges`, memory and CPU limits, writes only to `/workspace` and `/renders`, no outbound calls needed |
-| Application | Name pattern `^[a-zA-Z0-9_-]{1,64}$` on every model and design name; export paths resolved and checked against the workspace; the workspace file route serves only `.stl`, `.step` and `.3mf` with a valid stem |
+| Application | Host header checked against `PARTSMITH_ALLOWED_HOSTS` on every request, REST and `/mcp` (421 otherwise), which closes DNS rebinding against a loopback port; name pattern `^[a-zA-Z0-9_-]{1,64}$` on every model and design name, enforced in the engine and the store; every render, export and design path joined through `safe_join` and checked against its base directory; the workspace file route serves only `.stl`, `.step` and `.3mf` with a valid stem |
 
 The application-layer checks are defense in depth against path traversal.
 They are not access control. Anyone who can reach port 8123 can run Python as
@@ -171,8 +174,8 @@ macOS packaging; a Windows user runs it under Docker Desktop.
 
 | Suite | Where it runs | What it covers |
 |---|---|---|
-| Lightweight (`ci.yml`) | A plain runner, no CAD stack | ruff; versioning and bed-fit logic |
-| Integration (`integration.yml`) | Against the image built from the commit | Health and packaged version, the MCP handshake and tool inventory, every render path, exports with integrity checks, REST and MCP parity, proxy-header handling |
+| Lightweight (`ci.yml`) | A plain runner, no CAD stack | ruff; versioning, bed-fit, name, path and Host-check logic |
+| Integration (`integration.yml`) | Against the image built from the commit | Health and packaged version, the MCP handshake and tool inventory, every render path, exports with integrity checks, REST and MCP parity, proxy-header handling, the Host allow-list |
 | Full unit set | Locally, with the locked set installed | The build123d-dependent tests the lightweight job skips |
 
 ## 9. Decisions
