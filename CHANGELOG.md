@@ -6,10 +6,24 @@ this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
 
 ## [Unreleased]
 
-Name and path hardening, plus documentation, artwork and one render
-colour. No dependency changes.
+Host allow-list (breaking for proxied deployments, see below), name and
+path hardening, plus documentation, artwork and one render colour. No
+dependency changes.
 
 ### Security
+- **Breaking: the server now answers only to allowed Host names.** New
+  `PARTSMITH_ALLOWED_HOSTS` (comma-separated, no ports; `*.example.com`
+  for subdomains; `*` to disable). Unset, it is `localhost`,
+  `127.0.0.1`, `[::1]` and `partsmith`. Any other Host gets 421 on REST
+  and `/mcp` alike, before a route runs. **If clients reach partsmith
+  through a proxy that forwards its public hostname as Host, set the
+  variable to include that hostname before upgrading.** Reason: with no
+  authentication and no Host check, a port published on loopback (the
+  shipped `docker-compose.yml`) could be reached from a web page by DNS
+  rebinding, and `POST /model/create` executes code. The 0.2.2 change
+  that disabled the MCP library's own check stays; one app-wide list in
+  `src/host_check.py` replaces it and also covers REST, which never had
+  a check.
 - Model names are now validated in `CADEngine.execute_code`, the one
   place both surfaces reach. REST already enforced `NAME_PATTERN` in its
   schemas; MCP did not, so a model created over MCP with a name such as
