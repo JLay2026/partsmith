@@ -62,7 +62,7 @@ with
 ```bash
 cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-identity-regexp '^https://github\.com/JLay2026/partsmith/\.github/workflows/release\.yml@refs/tags/v' \
-  ghcr.io/jlay2026/partsmith:0.4.5
+  ghcr.io/jlay2026/partsmith:0.5.0
 ```
 
 Available tags: <https://github.com/JLay2026/partsmith/pkgs/container/partsmith>.
@@ -81,7 +81,7 @@ sudo chown -R 1000:1000 /srv/partsmith/workspace /srv/partsmith/renders
 ```yaml
 services:
   partsmith:
-    image: ghcr.io/jlay2026/partsmith:0.4.5
+    image: ghcr.io/jlay2026/partsmith:0.5.0
     container_name: partsmith
     restart: unless-stopped
     ports:
@@ -100,7 +100,7 @@ services:
 ```bash
 docker compose up -d
 curl http://127.0.0.1:8123/health
-# {"status":"ok","version":"0.4.5"}
+# {"status":"ok","version":"0.5.0"}
 ```
 
 Then put an authenticating reverse proxy in front of it (see
@@ -113,10 +113,10 @@ docker run -d --name partsmith \
   -p 127.0.0.1:8123:8123 \
   -v /srv/partsmith/workspace:/workspace \
   -v /srv/partsmith/renders:/renders \
-  ghcr.io/jlay2026/partsmith:0.4.5
+  ghcr.io/jlay2026/partsmith:0.5.0
 
 curl http://127.0.0.1:8123/health
-# {"status":"ok","version":"0.4.5"}
+# {"status":"ok","version":"0.5.0"}
 ```
 
 ### Option C — local dev (build from source)
@@ -317,7 +317,7 @@ Two GitHub Actions workflows run on every PR + push to main:
 
   ```bash
   docker run -d --rm -p 127.0.0.1:8123:8123 --name p-test \
-    ghcr.io/jlay2026/partsmith:0.4.5
+    ghcr.io/jlay2026/partsmith:0.5.0
   PARTSMITH_URL=http://127.0.0.1:8123 pytest tests/integration/ -v
   docker stop p-test
   ```
@@ -360,7 +360,7 @@ anyone who can reach it can run Python in the container. See
 There were a few existing build123d-MCP wrappers when this started. We
 shipped a new one because (a) the most prominent existing project had
 a `SyntaxError` sitting in its main file for four months with nobody
-noticing, and (b) the wrapped surface is small enough (under 4,000
+noticing, and (b) the wrapped surface is small enough (about 4,000
 lines) that owning it outright is cheaper than maintaining a patched
 fork. The project follows a "small over capable" principle — every
 feature has to justify its line count, and new patterns get added when
