@@ -38,6 +38,10 @@ itself — the perimeter is the security boundary (see
   with a `diff` that reports source changes + geometry deltas (volume,
   surface area, bounding box) between any two versions.
 - **Export** to STL / STEP / 3MF, including several parts on one print plate as a single 3MF.
+- **Iterate in a studio** (unreleased, opt-in): every build kept as a
+  version, a design's own variable tables (one row per printer), and a
+  web UI with a version timeline and comments pinned on the 3D model
+  that the agent reads and answers. See [Studio](#studio-versions-comments-and-variables-v050-optional).
 
 Everything works identically over REST and MCP — both share the same
 in-process engine, so a model authored via one protocol is visible to
@@ -205,6 +209,96 @@ designs/bracket/
   volume / surface-area / bounding-box deltas — "is v3 actually better
   than v2 in the ways I care about?" answered at a glance.
 
+## Studio: versions, comments and variables (unreleased, optional)
+
+Three opt-in additions for iterating on a part with an agent, plus a
+small web UI to look at the results. Nothing changes until you set the
+env vars below.
+
+- **Every build is a version** (`PARTSMITH_AUTOSAVE=1`, or `save=true`
+  per call). `create_model` / `modify_model` keep each successful build
+  as the next version of the design with the same name, with a one-line
+  `message` ("indent the +X face 2 mm"), who made it (`via`: mcp / rest
+  / ui), its parent and the variable values it read. A build identical to
+  the latest saves nothing; the scratch name `default` is never saved.
+- **Variables belong to a design.** A design's code reads named numbers
+  from `vars` instead of hard-coding them, kept beside its versions in
+  `designs/{name}/vars.json`:
+
+  ```python
+  # values set "fit": vars.fit.wall    table "printers", one row per printer
+  w = vars.printers.h2s.chute_w + 2 * vars.fit.wall
+  ```
+
+  Build a design once per row of a table with `variant_set="printers"`:
+  the code then also sees `variant` (the row key) and `row`
+  (`row.chute_w`). Changing a value the latest version read rebuilds it
+  as the next version ("printers.h2s.chute_w 62→64"); every version
+  rebuilds with the values it was made with.
+- **Comments on the model.** In the studio, click the model to pin a
+  comment to a point and B-rep face of a version. The agent reads open
+  threads with `partsmith_get_feedback` (point, normal, face index and
+  the face's type/area/center), changes the source, saves a new version
+  and answers with `partsmith_reply_to_comments`. The `work_on_comments`
+  MCP prompt walks through it. Comments live in
+  `designs/{name}/comments.json`.
+- **Several parts in one design.** Parts that go together (a box and
+  its lid, a clip and its socket) live in one design: model each where
+  it sits when assembled and end with
+
+  ```python
+  result = parts(body=body, lid=as_part(lid, color="#5aa9e6", print_rotation=(180, 0, 0)))
+  ```
+
+  Shared sizes stay in one place and a version is one consistent set.
+  Each part keeps its own export (`part=` on export, laid flat for
+  printing: its `print_rotation`, else its largest flat face that can
+  touch the bed; `as_modeled=true` keeps the assembly position), measure,
+  3D render, printability and comments (a thread names its part and the
+  face counts within it). Everything else sees the whole assembly as one
+  Compound; a script that ends with one shape is unchanged.
+- **How the parts go together.** `as_part(..., motion=...)` says how a
+  part reaches its place, and `step=` when (parts with the same step move
+  together; default: listed order):
+
+  ```python
+  lid=as_part(lid, motion=snap_in((0, 0, -1), travel=25)),          # slides down, clicks
+  latch=as_part(latch, motion=slide_in((-1, 0, 0), travel=30)),
+  flap=as_part(flap, motion=hinge(point=(-32, 0, 0), axis=(0, 1, 0), angle=-100)),
+  knob=as_part(knob, motion=screw_in(point=(0, -22, 12), axis=(0, 1, 0), turns=4, pitch=2)),
+  cap=as_part(cap, motion=twist_lock(point=(15, 0, 33), axis=(0, 0, -1), travel=10, angle=45)),
+  ```
+
+  `direction` / `axis` point the way the part travels going in. Motions
+  are plain data, so the studio plays them without a rebuild: ▶ Assemble
+  (or `A`) runs the steps in order, the scrubber stops anywhere, Explode
+  backs every moving part out at once; comment pins ride with their part.
+- **Do the parts fit?** `partsmith_check_assembly` (REST `POST
+  /analyze/assembly`, or `GET /design/{name}/fit` for a saved version)
+  checks every pair of parts that come close, where they're modeled:
+  `interferes`, `tight` (under `min_clearance_mm`), `touching` (seated,
+  usually intended) or `clear`, with where and how much. The studio's Fit
+  tab runs it and shows each pair on its own with the overlap boxed.
+  `all_parts=true` (3MF) on `partsmith_export` / `/export` /
+  `/design/{name}/export` writes every part laid flat, side by side, one
+  named object each, ready to lay out on plates in the slicer;
+  it checks no bed size. The studio's parts list links it as
+  "All parts · 3MF".
+- **Studio UI** (`PARTSMITH_UI=1`, served at `/ui/`): every design with
+  a thumbnail; a design page with a 3D viewer (faces + edges, Z up, mm),
+  a version timeline (←/→ to step), a ghost overlay to compare two
+  versions, the source and its diff per version, comment threads pinned
+  on the model, and the design's variable tables to edit. Plain ES
+  modules, no build step; three.js and Preact (both MIT) are vendored
+  in `src/web/vendor/vendor.js` with their licence texts in
+  `THIRD_PARTY_LICENSES.txt` (rebuild both with `scripts/vendor-web.sh`);
+  templates use the small `src/web/html.js`. Like
+  the rest of partsmith it has no login: put it behind the same
+  authenticating perimeter. Press `C` and click the model, or Alt-click
+  it, to comment: the box opens beside the pin, ready to type (Enter
+  posts). A multi-part design shows each part in its own colour with a
+  parts list to hide, solo (click a name) and download each part.
+
 ## REST tool surface
 
 | Endpoint | Method | Purpose | Since |
@@ -224,6 +318,7 @@ designs/bracket/
 | `/export/plate` | POST | Several models on one plate as one 3MF (`names`, `layout`=`arrange`\|`as_modeled`, `gap_mm`, `bed_mm`); placements in `X-Partsmith-Plate` header | v0.4.0 |
 | `/analyze/printability` | POST | Watertight / manifold / min-dimension + bed-fit check (`bed_mm` override) | v0.1 (bed-fit v0.4.0) |
 | `/analyze/fit` | POST | Interference + clearance between two models (`name_a`, `name_b`, `min_clearance_mm`, `offset_b`) | v0.4.0 |
+| `/analyze/assembly` | POST | Fit between the parts of one multi-part model, as assembled (`name`, `min_clearance_mm`, `part_a`, `part_b`) | Unreleased |
 | `/workspace/{filename}` | GET | Stream a previously-exported file (MCP large-file fallback) | v0.2 |
 | `/design/save` | POST | Save a design version (also executes as a model) | v0.2.4 |
 | `/design/list` | GET | List saved designs (latest of each) | v0.2.4 |
@@ -232,6 +327,20 @@ designs/bracket/
 | `/design/{name}/load` | POST | Load + execute a design as a model (`?version=N`) | v0.2.4 |
 | `/design/{name}/versions` | GET | List version numbers | v0.2.7 |
 | `/design/{name}/diff` | GET | Diff two versions (`?v1=&v2=`) | v0.2.7 |
+| `/model/create`, `/model/modify` | POST | + `message`, `save`, `variant_set`, `variant` (see Studio) | Unreleased |
+| `/studio/designs` | GET | Every design, newest first, with comment counts and out-of-date variables | Unreleased |
+| `/design/{name}/history` | GET | Every version with message, via, parent, variables read, `stale_vars` | Unreleased |
+| `/design/{name}/mesh` | GET | Browser mesh of a version (`?version=&variant=`): per-face triangles + edges, cached | Unreleased |
+| `/design/{name}/thumbnail.png` | GET / PUT | A version's thumbnail: drawn once by the studio from the mesh (with its 3D viewer) and stored; 404 until then | Unreleased |
+| `/design/{name}/rebuild` | POST | Latest source + current variables → next version | Unreleased |
+| `/design/{name}/comments` | GET / POST | Threads (`?status=open\|resolved\|all`) / pin a new one | Unreleased |
+| `/design/{name}/comments/{id}` | POST / DELETE | Reply, resolve or reopen / delete a thread | Unreleased |
+| `/design/{name}/vars` | GET | The design's variable sets | Unreleased |
+| `/design/{name}/vars/{set}` | PATCH / PUT / DELETE | Merge values / replace a set / delete it; rebuilds the latest version when it read a changed value (`rebuild=false` to skip) | Unreleased |
+| `/design/{name}/export` | GET | A saved version (`?version=&variant=`) or one `part` of it as STL / STEP / 3MF (`format`); a part is laid flat for printing unless `as_modeled=true`; `all_parts=true` (3MF) gives every part laid flat side by side | Unreleased |
+| `/design/{name}/fit` | GET | Fit between a saved version's parts (`?version=&variant=&min_clearance_mm=`), cached | Unreleased |
+| `/export`, `/model/{name}/measure`, `/render/3d`, `/analyze/printability` | | + `part` for one part of a multi-part design (`/export` also `as_modeled`) | Unreleased |
+| `/ui/` | GET | Studio web UI (only with `PARTSMITH_UI=1`) | Unreleased |
 
 ## MCP tools
 
@@ -253,6 +362,7 @@ All prefixed `partsmith_` to avoid collisions in multi-server setups.
 | `partsmith_export_plate` | Several models on one print plate as one 3MF (side-by-side by default) | v0.4.0 |
 | `partsmith_analyze_printability` | Watertight / manifold / min-dimension + **bed-fit** check | v0.2 (bed-fit v0.4.0) |
 | `partsmith_check_fit` | Interference + clearance between two models | v0.4.0 |
+| `partsmith_check_assembly` | Fit between the parts of one multi-part model, pair by pair | Unreleased |
 | `partsmith_save_design` | Save a design version | v0.2.4 |
 | `partsmith_load_design` | Load + execute a saved design | v0.2.4 |
 | `partsmith_get_design` | Read a saved design's source (no execution) | v0.4.0 |
@@ -260,6 +370,14 @@ All prefixed `partsmith_` to avoid collisions in multi-server setups.
 | `partsmith_delete_design` | Delete a design / version | v0.2.4 |
 | `partsmith_list_versions` | List a design's versions | v0.2.7 |
 | `partsmith_diff_designs` | Diff two versions (source + geometry deltas) | v0.2.7 |
+| `partsmith_create_model` / `_modify_model` | + `message`, `save`, `variant_set`, `variant`; result carries `version` | Unreleased |
+| `partsmith_list_versions` | + `history`: message, via, parent, variables read per version | Unreleased |
+| `partsmith_list_vars` | A design's variable sets | Unreleased |
+| `partsmith_set_vars` | Create / update a design's variable set; rebuilds when the latest version read a changed value | Unreleased |
+| `partsmith_rebuild_design` | Latest source + current variables → next version | Unreleased |
+| `partsmith_get_feedback` | Comment threads pinned on the model, with the face each points at | Unreleased |
+| `partsmith_reply_to_comments` | Reply to threads; resolve or reopen them | Unreleased |
+| prompt `work_on_comments` | Walks the agent through acting on open comments | Unreleased |
 
 ### File handoff: inline vs URL
 
@@ -286,6 +404,9 @@ with the same auth headers.
 | `PARTSMITH_MAX_BODY_BYTES` | `1048576` (1 MiB) | Reject REST requests larger than this. `/mcp` is exempt. |
 | `PARTSMITH_INLINE_MAX_BYTES` | `8388608` (8 MiB) | MCP file payloads above this return a `url_path` instead of inlining. |
 | `PARTSMITH_BED_MM` | `256,256,256` (Bambu X1C) | Build volume `x,y,z` in mm for the printability bed-fit check. Per-call `bed_mm` overrides it. |
+| `PARTSMITH_DESIGNS_DIR` | `{workspace}/designs` | Where saved designs, their variables and comments live (#51). |
+| `PARTSMITH_AUTOSAVE` | `0` | `1`: every successful named build is kept as the next version (#51). Per-call `save` overrides it. |
+| `PARTSMITH_UI` | `0` | `1`: serve the studio web UI at `/ui/` (#51). |
 
 ## Operational notes
 

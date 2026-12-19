@@ -51,10 +51,10 @@ def write_3mf(parts: Sequence[tuple[str, Any, Sequence[float]]], path: Path) -> 
 
 
 def _name_objects(path: Path) -> None:
-    """Add the core-spec ``name`` attribute next to build123d's ``partnumber``.
+    """Set the core-spec ``name`` attribute next to build123d's ``partnumber``.
 
-    Slicers label objects by ``name``; build123d only writes
-    ``partnumber``. Names are NAME_PATTERN-validated upstream
+    Slicers label objects by ``name``; build123d writes ``partnumber``
+    (and ``name`` only for a labelled shape). Names are NAME_PATTERN-validated upstream
     ([A-Za-z0-9_-]), so no XML escaping is needed.
     """
     with zipfile.ZipFile(path) as zin:
@@ -66,15 +66,21 @@ def _name_objects(path: Path) -> None:
             for info, data in entries:
                 if info.filename == _MODEL_PATH:
                     data = re.sub(
-                        rb'partnumber="([A-Za-z0-9_-]+)"',
-                        rb'name="\1" partnumber="\1"',
-                        data,
+                        rb'<object\b[^>]*\bpartnumber="[A-Za-z0-9_-]+"[^>]*>', _one_name, data,
                     )
                 zout.writestr(info, data)
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
+
+
+def _one_name(m: "re.Match[bytes]") -> bytes:
+    """An object tag with ``name`` = its partnumber. build123d already
+    writes ``name`` from a shape's label (parts(...) labels each part):
+    drop it, since a repeated attribute makes the XML invalid."""
+    tag = re.sub(rb'\sname="[^"]*"', b"", m.group(0))
+    return re.sub(rb'partnumber="([A-Za-z0-9_-]+)"', rb'name="\1" partnumber="\1"', tag)
 
 
 def _bounds(shape: Any) -> tuple[list[float], list[float]]:

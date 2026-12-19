@@ -115,6 +115,14 @@ class DesignMetadata:
     last_modified: str = ""
     description: str = ""
     geometry: Optional[dict] = field(default=None)
+    # #51 (studio): where a version came from and what it was built
+    # with. All optional so older sidecars load unchanged.
+    message: str = ""  # one line: what changed in this version
+    via: str = ""  # "mcp" | "rest" | "ui" | "" (unknown / older save)
+    parent: Optional[int] = None  # version this one was derived from
+    vars_used: Optional[dict] = field(default=None)  # {"set.row.col": value}
+    variant_set: Optional[str] = None  # var table the design builds per row of
+    variant: Optional[str] = None  # row the saved geometry was built for
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -124,7 +132,8 @@ class DesignMetadata:
         """Build from a dict, tolerating extra keys (forward-compat)."""
         known = {
             "name", "version", "created_at", "last_modified",
-            "description", "geometry",
+            "description", "geometry", "message", "via", "parent",
+            "vars_used", "variant_set", "variant",
         }
         clean = {k: v for k, v in d.items() if k in known}
         if "name" not in clean:
@@ -134,12 +143,19 @@ class DesignMetadata:
         return cls(**clean)
 
 
+_PROVENANCE_FIELDS = frozenset(
+    ("message", "via", "parent", "vars_used", "variant_set", "variant")
+)
+
+
 class DesignStore:
     """File-backed persistent design store with per-design versioning."""
 
-    def __init__(self, workspace: Path):
+    def __init__(self, workspace: Path, designs_dir: Optional[Path] = None):
         self.workspace = Path(workspace)
-        self.designs_dir = self.workspace / "designs"
+        # #51: PARTSMITH_DESIGNS_DIR can move the store off the
+        # workspace (e.g. onto a backed-up dataset). Default unchanged.
+        self.designs_dir = Path(designs_dir) if designs_dir else self.workspace / "designs"
         self.designs_dir.mkdir(parents=True, exist_ok=True)
 
     # ── name + path helpers ───────────────────────────────────
@@ -275,6 +291,7 @@ class DesignStore:
         description: str = "",
         geometry: Optional[dict] = None,
         version: Union[int, str] = "auto",
+        **extra,
     ) -> DesignMetadata:
         """Save a design version. Returns the persisted metadata.
 
@@ -289,6 +306,8 @@ class DesignStore:
             version: "auto" (default) appends the next unused version;
                      an int targets that specific slot, overwriting any
                      existing content at that version.
+            **extra: #51 provenance fields (message, via, parent,
+                vars_used, variant_set, variant); see DesignMetadata.
 
         Raises:
             ValueError: invalid name or version arg.
@@ -340,6 +359,10 @@ class DesignStore:
             description=description,
             geometry=geometry,
         )
+        for key, value in extra.items():
+            if key not in _PROVENANCE_FIELDS:
+                raise ValueError(f"Unknown metadata field: {key}")
+            setattr(metadata, key, value)
 
         # Source first (truth), then sidecar
         py_path.write_text(code, encoding="utf-8")
@@ -436,6 +459,8 @@ class DesignStore:
             d = self._design_dir(name)
             if d.exists():
                 for child in d.iterdir():
+                    if child.is_dir():
+                        raise OSError(f"Unexpected directory in design: {child}")
                     child.unlink()
                 d.rmdir()
                 deleted = True
@@ -463,12 +488,27 @@ class DesignStore:
                 vp.unlink()
                 deleted = True
 
-        # Clean up empty design dir (last version was just removed)
+        # Clean up the design dir once its last version is gone (#51:
+        # along with the comments that only made sense against it).
         d = self._design_dir(name)
-        if d.exists() and not any(d.iterdir()):
-            d.rmdir()
+        if d.exists() and not any(d.glob("v*.py")):
+            for child in d.iterdir():
+                if child.is_file():
+                    child.unlink()
+            if not any(d.iterdir()):
+                d.rmdir()
 
         return deleted
+
+    def history(self, name: str) -> list[DesignMetadata]:
+        """#51: metadata for every version, oldest first."""
+        out = []
+        for v in self.list_versions(name):
+            try:
+                out.append(self.load(name, version=v)[1])
+            except (FileNotFoundError, OSError):
+                continue
+        return out
 
     def list_all(self) -> list[DesignMetadata]:
         """List all saved designs (latest version of each) sorted by name.
