@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 JLay2026
 # SPDX-License-Identifier: MIT
 """
-Comments pinned to a design (v0.5.0).
+Comments pinned to a design (#51).
 
 A person leaves a thread on a point of the 3D model in the studio UI
 ("make this wall 1 mm thicker"); the agent reads the open threads over

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 JLay2026
 # SPDX-License-Identifier: MIT
 """
-Browser mesh for the studio viewer (v0.5.0).
+Browser mesh for the studio viewer (#51).
 
 Tessellates a shape face by face so the viewer knows which B-rep face
 every triangle belongs to (a comment pinned to a face names the real

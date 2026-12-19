@@ -120,7 +120,7 @@ def as_part(
         step: when it moves (1, 2, ...); parts with the same step move
             together. Default: in the order the parts are listed.
     """
-    if color is not None and not _COLOR.match(str(color)):
+    if color is not None and not _COLOR.fullmatch(str(color)):
         raise ValueError(f"color must look like '#5aa9e6', got {color!r}")
     rot = None
     if print_rotation is not None:
@@ -153,7 +153,7 @@ def parts(*args: Any, **named: Any) -> Assembly:
     seen: set[str] = set()
     out: list[PartSpec] = []
     for name, value in items:
-        if not isinstance(name, str) or not PART_NAME.match(name):
+        if not isinstance(name, str) or not PART_NAME.fullmatch(name):
             raise ValueError(
                 f"part name {name!r}: use letters, digits and _, starting with a letter"
             )

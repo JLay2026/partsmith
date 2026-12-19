@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 JLay2026
 # SPDX-License-Identifier: MIT
-"""Integration (v0.5.0): versions with messages, variables, comments and
+"""Integration (#51): versions with messages, variables, comments and
 the browser mesh, over REST and MCP against a real container.
 
 The CI container runs without PARTSMITH_AUTOSAVE, so builds pass

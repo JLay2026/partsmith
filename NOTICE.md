@@ -14,7 +14,7 @@ without intermediate abstractions present in cad-agent.
 Credit to the cad-agent author for the initial concept of wrapping
 build123d behind a REST/MCP surface for AI-agent consumption.
 
-## Vendored browser libraries (studio UI, v0.5.0)
+## Vendored browser libraries (studio UI)
 
 `src/web/vendor/vendor.js` bundles, unmodified and minified by
 `scripts/vendor-web.sh`:

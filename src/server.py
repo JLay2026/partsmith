@@ -114,10 +114,10 @@ WORKSPACE = Path(os.environ.get("PARTSMITH_WORKSPACE", "/workspace"))
 RENDERS = Path(os.environ.get("PARTSMITH_RENDERS", "/renders"))
 WORKSPACE.mkdir(parents=True, exist_ok=True)
 RENDERS.mkdir(parents=True, exist_ok=True)
-# v0.5.0: where saved designs (with their variables and comments) live.
+# #51: where saved designs (with their variables and comments) live.
 # Defaults to the workspace, as before; point it at a backed-up folder.
 DESIGNS_DIR = Path(os.environ.get("PARTSMITH_DESIGNS_DIR") or WORKSPACE / "designs")
-# v0.5.0: serve the studio web UI at /ui/ (off unless asked for).
+# #51: serve the studio web UI at /ui/ (off unless asked for).
 UI_ENABLED = os.environ.get("PARTSMITH_UI", "0").strip().lower() in ("1", "true", "yes", "on")
 WEB_DIR = Path(__file__).parent / "web"
 
@@ -223,7 +223,7 @@ app.add_middleware(HostCheckMiddleware, allowed_hosts=ALLOWED_HOSTS)
 class CreateModelRequest(BaseModel):
     code: str = Field(..., max_length=MAX_REQUEST_BYTES)
     name: str = Field("default", pattern=NAME_PATTERN, max_length=64)
-    # v0.5.0: versions + variables (see Studio.run).
+    # #51: versions + variables (see Studio.run).
     message: str = Field("", max_length=300)
     save: Optional[bool] = None  # None = PARTSMITH_AUTOSAVE
     variant_set: Optional[str] = Field(None, pattern=KEY_PATTERN)
@@ -309,7 +309,7 @@ class SaveDesignRequest(BaseModel):
     description: str = Field("", max_length=500)
     # v0.2.7: "auto" appends next unused version; int targets that slot.
     version: Union[int, str] = Field(default="auto")
-    # v0.5.0: one line on what changed, shown on the version timeline.
+    # #51: one line on what changed, shown on the version timeline.
     message: str = Field("", max_length=300)
 
 
@@ -764,7 +764,7 @@ def load_and_execute_design(
     return result
 
 
-# ── v0.5.0: studio — history, meshes, comments, variables ──────
+# ── #51: studio — history, meshes, comments, variables ──────
 
 class ThreadRequest(BaseModel):
     body: str = Field(..., min_length=1, max_length=4000)

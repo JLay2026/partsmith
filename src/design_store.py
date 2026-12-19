@@ -115,7 +115,7 @@ class DesignMetadata:
     last_modified: str = ""
     description: str = ""
     geometry: Optional[dict] = field(default=None)
-    # v0.5.0 (studio): where a version came from and what it was built
+    # #51 (studio): where a version came from and what it was built
     # with. All optional so older sidecars load unchanged.
     message: str = ""  # one line: what changed in this version
     via: str = ""  # "mcp" | "rest" | "ui" | "" (unknown / older save)
@@ -153,7 +153,7 @@ class DesignStore:
 
     def __init__(self, workspace: Path, designs_dir: Optional[Path] = None):
         self.workspace = Path(workspace)
-        # v0.5.0: PARTSMITH_DESIGNS_DIR can move the store off the
+        # #51: PARTSMITH_DESIGNS_DIR can move the store off the
         # workspace (e.g. onto a backed-up dataset). Default unchanged.
         self.designs_dir = Path(designs_dir) if designs_dir else self.workspace / "designs"
         self.designs_dir.mkdir(parents=True, exist_ok=True)
@@ -306,7 +306,7 @@ class DesignStore:
             version: "auto" (default) appends the next unused version;
                      an int targets that specific slot, overwriting any
                      existing content at that version.
-            **extra: v0.5.0 provenance fields (message, via, parent,
+            **extra: #51 provenance fields (message, via, parent,
                 vars_used, variant_set, variant); see DesignMetadata.
 
         Raises:
@@ -488,7 +488,7 @@ class DesignStore:
                 vp.unlink()
                 deleted = True
 
-        # Clean up the design dir once its last version is gone (v0.5.0:
+        # Clean up the design dir once its last version is gone (#51:
         # along with the comments that only made sense against it).
         d = self._design_dir(name)
         if d.exists() and not any(d.glob("v*.py")):
@@ -501,7 +501,7 @@ class DesignStore:
         return deleted
 
     def history(self, name: str) -> list[DesignMetadata]:
-        """v0.5.0: metadata for every version, oldest first."""
+        """#51: metadata for every version, oldest first."""
         out = []
         for v in self.list_versions(name):
             try:

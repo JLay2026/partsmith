@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 JLay2026
 # SPDX-License-Identifier: MIT
 """
-Variable tables (v0.5.0).
+Variable tables (#51).
 
 A design's named numbers, read by its code instead of hard-coded, so one
 source can serve several printers, fits or sizes and a dimension can be
@@ -61,7 +61,7 @@ def var_key(set_name: str, row: str, col: str) -> str:
 
 
 def _check_key(key: str, what: str) -> str:
-    if not isinstance(key, str) or not _KEY_RE.match(key):
+    if not isinstance(key, str) or not _KEY_RE.fullmatch(key):
         raise ValueError(f"Invalid {what} {key!r}: must match {KEY_PATTERN}")
     return key
 

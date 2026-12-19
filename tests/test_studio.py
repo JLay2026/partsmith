@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 JLay2026
 # SPDX-License-Identifier: MIT
-"""Studio (v0.5.0): autosaved versions with provenance, variables in
+"""Studio (#51): autosaved versions with provenance, variables in
 scope, rebuilds. Uses a stand-in engine, so no CAD stack is needed."""
 
 from pathlib import Path

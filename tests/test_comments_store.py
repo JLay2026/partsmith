@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 JLay2026
 # SPDX-License-Identifier: MIT
-"""Comment threads pinned to design versions (v0.5.0). Stdlib only."""
+"""Comment threads pinned to design versions (#51). Stdlib only."""
 
 from pathlib import Path
 

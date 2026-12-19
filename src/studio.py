@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 JLay2026
 # SPDX-License-Identifier: MIT
 """
-Studio services (v0.5.0): versions, variables and comments, shared by
+Studio services (#51): versions, variables and comments, shared by
 the REST routes, the MCP tools and the optional web UI so all three
 behave the same (REST/MCP parity).
 
@@ -27,6 +27,7 @@ from typing import Any, Optional
 from .cad_engine import CADEngine
 from .comments_store import CommentsStore
 from .design_store import DesignStore
+from .safe_paths import safe_join
 from .vars_store import VarsError, VarsStore, VarsView, stale_keys
 
 UNSAVED_NAMES = frozenset(("default",))
@@ -303,8 +304,11 @@ class Studio:
         """Drop cached meshes, thumbnails and fit checks of a deleted design
         (or one deleted version), so a new design of the same name doesn't
         show the old one's."""
-        d = self.cache_dir / name
-        if not d.is_dir() or d.parent != self.cache_dir:
+        try:
+            d = safe_join(self.cache_dir, name)
+        except ValueError:
+            return
+        if not d.is_dir():
             return
         for f in d.iterdir():
             if version is None or f.name.startswith(f"v{version}-"):
@@ -316,9 +320,9 @@ class Studio:
                 pass
 
     def _cache(self, name: str, fname: str) -> Path:
-        d = self.cache_dir / name
+        d = safe_join(self.cache_dir, name)
         d.mkdir(parents=True, exist_ok=True)
-        return d / fname
+        return safe_join(d, fname)
 
     def mesh(self, name: str, version: Optional[int] = None, variant: Optional[str] = None) -> dict:
         _, meta, _, variant, key = self._resolve(name, version, variant)

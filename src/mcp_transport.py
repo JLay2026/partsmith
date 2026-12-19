@@ -211,7 +211,7 @@ def build_mcp(
         the numbers a person may want to tune there instead of in the
         code: ``vars.fit.clearance``, ``vars.printers.h2s.chute_w``.
 
-        Versions (v0.5.0): when the server runs with PARTSMITH_AUTOSAVE=1
+        Versions (#51): when the server runs with PARTSMITH_AUTOSAVE=1
         (or you pass save=True) every successful build is kept as the
         next version of the design ``name`` -- pass a one-line
         ``message`` saying what changed ("indent the +X face 2 mm"); it
@@ -721,7 +721,7 @@ def build_mcp(
                 existing content at that slot. Use "auto" for normal
                 iteration; use an explicit int only to fix a previously
                 bad version in place.
-            message: v0.5.0 -- one line on what changed in this version.
+            message: #51 -- one line on what changed in this version.
 
         Side effect: also executes the code as a model under ``name`` so
         the result is immediately available for render / measure /
@@ -823,7 +823,7 @@ def build_mcp(
         Returns:
             name, versions (list[int], sorted ascending).
             Empty list if the design has no saved versions.
-            history (v0.5.0): per version -- message, via (mcp/rest/ui),
+            history (#51): per version -- message, via (mcp/rest/ui),
             parent, created_at, geometry, the variable values it read
             (vars_used) and which of those have changed since
             (stale_vars).
@@ -910,7 +910,7 @@ def build_mcp(
             studio.forget(name, version)
         return {"deleted": deleted, "name": name, "version": version}
 
-    # -- v0.5.0: variables -----------------------------------
+    # -- #51: variables -----------------------------------
 
     @mcp.tool()
     def partsmith_list_vars(name: str, set_name: Optional[str] = None) -> dict:
@@ -998,7 +998,7 @@ def build_mcp(
         except ValueError as e:
             return {"error": str(e)}
 
-    # -- v0.5.0: comments ------------------------------------
+    # -- #51: comments ------------------------------------
 
     @mcp.tool()
     def partsmith_get_feedback(name: str, status: str = "open") -> dict:

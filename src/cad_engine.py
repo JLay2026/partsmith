@@ -37,7 +37,7 @@ from .safe_paths import NAME_PATTERN, is_valid_name, safe_join
 # oldest-touched entries first.
 MAX_MODELS = 32
 
-# v0.5.0: one build at a time (see CADEngine.build).
+# #51: one build at a time (see CADEngine.build).
 _BUILD_LOCK = threading.RLock()
 
 
@@ -144,7 +144,7 @@ class CADEngine:
     def build(self, code: str, inject: Optional[dict] = None) -> dict:
         """Run build123d code and return the shape without registering it.
 
-        v0.5.0: split out of execute_code so the studio can rebuild an
+        #51: split out of execute_code so the studio can rebuild an
         old version (for its mesh) without replacing the loaded model.
         ``inject`` adds names to the namespace (``vars``, ``variant``,
         ``row``). Builds are serialized: the stdout swap below is

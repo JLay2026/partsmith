@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 JLay2026
 # SPDX-License-Identifier: MIT
-"""A design's variable tables (v0.5.0): storage, validation, build-time view.
+"""A design's variable tables (#51): storage, validation, build-time view.
 
 Pure stdlib + tmp_path, so these run in the lightweight CI job.
 """

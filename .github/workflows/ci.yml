@@ -68,7 +68,7 @@ jobs:
         run: pip install pytest fastapi pydantic
       - name: Run lightweight tests
         # tests/test_versioning.py is pure stdlib + tmp_path filesystem, as
-        # are the v0.5.0 studio tests (vars, comments, studio with a stand-in
+        # are the #51 studio tests (vars, comments, studio with a stand-in
         # engine);
         # tests/integration/* runs in integration.yml.
         # test_helpers + test_section + test_smoke need build123d at runtime;

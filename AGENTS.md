@@ -31,7 +31,7 @@ changes there.
 ## Tests
 
 - Stdlib-only (what the lightweight CI job runs):
-  `pytest tests/test_versioning.py tests/test_bed_fit.py tests/test_vars_store.py tests/test_comments_store.py tests/test_studio.py`
+  `pytest tests/test_versioning.py tests/test_bed_fit.py tests/test_safe_paths.py tests/test_host_check.py tests/test_vars_store.py tests/test_comments_store.py tests/test_studio.py`
   (needs `pytest fastapi pydantic`).
 - build123d tests (`test_assembly.py`, `test_helpers.py`, `test_section.py`,
   ...) need the CAD stack: run them in the image. The image has no pip;
@@ -52,6 +52,13 @@ docker run -d --name partsmith-dev -p 127.0.0.1:8123:8123 \
   -v "$PWD/src:/app/src:ro" -v "$PWD/.dev/workspace:/workspace" \
   -v "$PWD/.dev/renders:/renders" partsmith serve
 ```
+
+The server answers only to the Host names in `PARTSMITH_ALLOWED_HOSTS`
+(loopback names by default): reaching it by any other name gets 421, so
+add that name with `-e PARTSMITH_ALLOWED_HOSTS=...`.
+
+New paths go through `safe_paths.safe_join` and new name checks use
+`fullmatch` (see 0.5.0 in CHANGELOG).
 
 Keep `.dev/` out of git. UI changes need only a browser reload (a
 hash-only navigation does not reload the page).
