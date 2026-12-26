@@ -105,11 +105,15 @@ from .renderer import (
     render_section,
 )
 from .safe_paths import NAME_PATTERN, is_valid_name, safe_join
+from .versions import Versions
 
 WORKSPACE = Path(os.environ.get("PARTSMITH_WORKSPACE", "/workspace"))
 RENDERS = Path(os.environ.get("PARTSMITH_RENDERS", "/renders"))
 WORKSPACE.mkdir(parents=True, exist_ok=True)
 RENDERS.mkdir(parents=True, exist_ok=True)
+# #51: where saved designs live. Defaults to the workspace, as before;
+# point it at a backed-up folder to keep them apart from exports.
+DESIGNS_DIR = Path(os.environ.get("PARTSMITH_DESIGNS_DIR") or WORKSPACE / "designs")
 
 MAX_REQUEST_BYTES = int(os.environ.get("PARTSMITH_MAX_BODY_BYTES", str(1 * 1024 * 1024)))
 
@@ -176,8 +180,9 @@ class BodySizeLimitMiddleware(BaseHTTPMiddleware):
 # ── App initialization ──────────────────────────────────
 
 engine = CADEngine(workspace=WORKSPACE)
-store = DesignStore(workspace=WORKSPACE)
-_mcp_server = build_mcp(engine, WORKSPACE, store)
+store = DesignStore(workspace=WORKSPACE, designs_dir=DESIGNS_DIR)
+versions = Versions(engine, store)
+_mcp_server = build_mcp(engine, WORKSPACE, store, versions)
 
 _mcp_server.settings.streamable_http_path = "/"
 # The MCP library's own Host check stays off: HostCheckMiddleware below
@@ -209,6 +214,9 @@ app.add_middleware(HostCheckMiddleware, allowed_hosts=ALLOWED_HOSTS)
 class CreateModelRequest(BaseModel):
     code: str = Field(..., max_length=MAX_REQUEST_BYTES)
     name: str = Field("default", pattern=NAME_PATTERN, max_length=64)
+    # #51: keep this build as a version (see Versions.run).
+    message: str = Field("", max_length=300)
+    save: Optional[bool] = None  # None = PARTSMITH_AUTOSAVE
 
 
 class RenderRequest(BaseModel):
@@ -275,6 +283,8 @@ class SaveDesignRequest(BaseModel):
     description: str = Field("", max_length=500)
     # v0.2.7: "auto" appends next unused version; int targets that slot.
     version: Union[int, str] = Field(default="auto")
+    # #51: one line on what changed in this version.
+    message: str = Field("", max_length=300)
 
 
 # ── Health ───────────────────────────────────────────────
@@ -288,7 +298,7 @@ def health():
 
 @app.post("/model/create")
 def create_model(req: CreateModelRequest):
-    result = engine.execute_code(req.code, req.name)
+    result = versions.run(req.code, req.name, message=req.message, via="rest", save=req.save)
     if result["success"] and result["geometry"]:
         state = engine.get(req.name)
         if state and state.shape:
@@ -551,9 +561,11 @@ def save_design(req: SaveDesignRequest):
         geometry = execution_result["geometry"]
 
     try:
-        metadata = store.save(
+        metadata = versions.save(
             req.name,
             req.code,
+            message=req.message,
+            via="rest",
             description=req.description,
             geometry=geometry,
             version=req.version,
@@ -590,15 +602,16 @@ def list_designs():
 
 @app.get("/design/{name}/versions")
 def list_design_versions(name: str):
-    """v0.2.7: list all version numbers for a design."""
+    """v0.2.7: list all version numbers for a design. #51: ``history``
+    has each version's metadata (message, via, parent, geometry)."""
     _validate_name(name)
     try:
-        versions = store.list_versions(name)
+        numbers = store.list_versions(name)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    if not versions:
+    if not numbers:
         raise HTTPException(404, f"Design not found: {name}")
-    return {"name": name, "versions": versions}
+    return {"name": name, "versions": numbers, "history": versions.history(name)}
 
 
 @app.get("/design/{name}/diff")

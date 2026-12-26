@@ -4,6 +4,29 @@ All notable changes to [JLay2026/partsmith](https://github.com/JLay2026/partsmit
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
 
+## [Unreleased]
+
+### Added
+- **Every build can be a version** (#51). With `PARTSMITH_AUTOSAVE=1`, or
+  `save=true` on one call, `create_model` / `modify_model` keep each
+  successful build of a named model as the next version of that design. A
+  build identical to the latest version saves nothing; the scratch name
+  `default` is never saved. Off by default. Why: saving is a separate
+  `save_design` step, so iterations an agent didn't save can't be stepped
+  back through or diffed, and `vise_hanger_v2`…`_v8` is what happened
+  instead.
+- **Versions say where they came from** (#51): `message` (one line on what
+  changed), `via` (`mcp` / `rest`) and `parent`, in the sidecar and in a
+  new `history` list on `partsmith_list_versions` and
+  `GET /design/{name}/versions`. `save_design` takes `message` too. Older
+  sidecars load unchanged.
+- `PARTSMITH_DESIGNS_DIR` moves the design store off the workspace, e.g.
+  onto a backed-up folder. Default unchanged.
+
+### Fixed
+- Two saves of one design at the same moment could pick the same version
+  number, and the second overwrote the first. Saves now take turns.
+
 ## [0.5.0] — 2026-12-17
 
 Host allow-list (breaking for proxied deployments, see below), name and

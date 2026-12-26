@@ -42,7 +42,7 @@ stateful long-poll that hung strict clients.
 
 ## 2. Components
 
-About 4,000 lines of Python in thirteen modules under `src/`.
+About 4,000 lines of Python in fourteen modules under `src/`.
 
 | Module | Holds | Depends on |
 |---|---|---|
@@ -50,6 +50,7 @@ About 4,000 lines of Python in thirteen modules under `src/`.
 | `mcp_transport.py` | `build_mcp()`: the 21 `partsmith_*` tools, the file-response contract (section 5), the opt-in preview | engine, store, renderer, analysis modules |
 | `cad_engine.py` | `CADEngine`: code execution, the model registry, measure, export | build123d |
 | `design_store.py` | `DesignStore`: versioned source on disk, diff, the versioned-name warning | standard library only |
+| `versions.py` | `Versions`: builds kept as versions when asked (`PARTSMITH_AUTOSAVE` / `save`), and where each came from; shared by REST and MCP | engine, store |
 | `renderer.py` | 3D, 2D, multiview, section and drawing renders to PNG | matplotlib (Agg), trimesh, numpy |
 | `printability.py` | Watertight, manifold and minimum-dimension checks | trimesh, `bed_fit` |
 | `bed_fit.py` | Build-volume fit, including 90° reorientations | standard library only |
@@ -72,14 +73,14 @@ different things.
 | | Model | Design |
 |---|---|---|
 | What it is | A named build123d shape plus the code that made it | Versioned source code plus a metadata sidecar |
-| Where it lives | `CADEngine.models`, an LRU `OrderedDict` capped at 32 | `{workspace}/designs/{name}/vN.py` and `vN.json` |
+| Where it lives | `CADEngine.models`, an LRU `OrderedDict` capped at 32 | `{workspace}/designs/{name}/vN.py` and `vN.json` (`PARTSMITH_DESIGNS_DIR` moves it) |
 | Survives a restart | No | Yes |
-| Created by | `create_model`, `modify_model`, `load_design`, `save_design` | `save_design` |
+| Created by | `create_model`, `modify_model`, `load_design`, `save_design` | `save_design`; also `create_model` / `modify_model` with autosave on or `save=true` |
 
 Source files are the truth. A sidecar records the description and a geometry
 snapshot (bounding box, volume, surface area, face, edge and vertex counts),
 which is what lets `diff_designs` report geometry deltas without re-executing
-either version. A missing or corrupt sidecar is rebuilt from defaults. Designs
+either version. It also records the version's `message`, `via` and `parent`. A missing or corrupt sidecar is rebuilt from defaults. Designs
 saved in the flat pre-0.2.7 layout are read as version 1 and migrated on their
 next save.
 

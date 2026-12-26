@@ -50,6 +50,7 @@ from .renderer import (
     render_multiview,
     render_section,
 )
+from .versions import Versions
 
 INLINE_MAX_BYTES = int(
     os.environ.get("PARTSMITH_INLINE_MAX_BYTES", str(8 * 1024 * 1024))
@@ -133,12 +134,19 @@ def build_mcp(
     engine: CADEngine,
     workspace_dir: Path,
     store: DesignStore,
+    versions: Versions,
 ) -> FastMCP:
     """Build a FastMCP server exposing partsmith tools."""
     mcp = FastMCP("partsmith")
 
-    def _do_create(code: str, name: str, include_preview: bool = False) -> dict:
-        result = engine.execute_code(code, name)
+    def _do_create(
+        code: str,
+        name: str,
+        include_preview: bool = False,
+        message: str = "",
+        save: Optional[bool] = False,
+    ) -> dict:
+        result = versions.run(code, name, message=message, via="mcp", save=save)
         if include_preview and result.get("success") and result.get("geometry"):
             state = engine.get(name)
             if state and state.shape:
@@ -181,6 +189,8 @@ def build_mcp(
         code: str,
         name: str = "default",
         include_preview: bool = False,
+        message: str = "",
+        save: Optional[bool] = None,
     ) -> dict:
         """Execute build123d Python code and register the resulting shape.
 
@@ -190,7 +200,14 @@ def build_mcp(
         fillet_top_edges, screw_pattern).
 
         Models are in-memory only. Use partsmith_save_design to persist
-        source code that survives container restart (versioned).
+        source code that survives container restart (versioned), or have
+        this build kept: with ``save=True``, or for every build when the
+        server runs with PARTSMITH_AUTOSAVE=1, a successful build becomes
+        the next version of the design ``name`` and the result carries
+        ``version``. Pass a one-line ``message`` saying what changed
+        ("indent the +X face 2 mm"); partsmith_list_versions shows it. A
+        build identical to the latest version saves nothing, and the
+        scratch name "default" is never saved.
 
         Naming: pick one stable name per part ("bracket", not
         "bracket_v2") and keep re-using it as you iterate. The design
@@ -205,21 +222,31 @@ def build_mcp(
                 it can't overflow the response. Default False -- keeps the
                 response light; call partsmith_render_3d when you actually
                 want to see the model.
+            message: What this build changed, one line (for its version).
+            save: Keep this build as a version; default PARTSMITH_AUTOSAVE.
         """
-        return _do_create(code, name, include_preview=include_preview)
+        return _do_create(
+            code, name, include_preview=include_preview, message=message, save=save,
+        )
 
     @mcp.tool()
     def partsmith_modify_model(
         code: str,
         name: str = "default",
         include_preview: bool = False,
+        message: str = "",
+        save: Optional[bool] = None,
     ) -> dict:
         """Re-execute build123d code under an existing model name.
 
         See partsmith_create_model for ``include_preview`` (default
-        False; opt in for a small inline preview).
+        False; opt in for a small inline preview), ``message`` and
+        ``save``. When builds are kept as versions, always pass a
+        one-line ``message`` saying what changed.
         """
-        return _do_create(code, name, include_preview=include_preview)
+        return _do_create(
+            code, name, include_preview=include_preview, message=message, save=save,
+        )
 
     @mcp.tool()
     def partsmith_list_models() -> dict:
@@ -559,6 +586,7 @@ def build_mcp(
         code: str,
         description: str = "",
         version: Union[int, str] = "auto",
+        message: str = "",
     ) -> dict:
         """Save a design version to disk.
 
@@ -584,6 +612,7 @@ def build_mcp(
                 existing content at that slot. Use "auto" for normal
                 iteration; use an explicit int only to fix a previously
                 bad version in place.
+            message: One line on what changed in this version.
 
         Side effect: also executes the code as a model under ``name`` so
         the result is immediately available for render / measure /
@@ -600,9 +629,9 @@ def build_mcp(
             geometry = execution_result["geometry"]
 
         try:
-            metadata = store.save(
+            metadata = versions.save(
                 name, code, description=description, geometry=geometry,
-                version=version,
+                version=version, message=message, via="mcp",
             )
         except ValueError as e:
             return {"error": f"Invalid name or version: {e}"}
@@ -681,12 +710,14 @@ def build_mcp(
         Returns:
             name, versions (list[int], sorted ascending).
             Empty list if the design has no saved versions.
+            history (list, oldest first): each version's metadata --
+            message, via (mcp / rest), parent, created_at, geometry.
         """
         try:
-            versions = store.list_versions(name)
+            numbers = store.list_versions(name)
         except ValueError as e:
             return {"error": f"Invalid name: {e}"}
-        return {"name": name, "versions": versions}
+        return {"name": name, "versions": numbers, "history": versions.history(name)}
 
     @mcp.tool()
     def partsmith_diff_designs(

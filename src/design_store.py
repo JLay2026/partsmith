@@ -44,6 +44,7 @@ from __future__ import annotations
 import difflib
 import json
 import re
+import threading
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -115,6 +116,11 @@ class DesignMetadata:
     last_modified: str = ""
     description: str = ""
     geometry: Optional[dict] = field(default=None)
+    # #51: where a version came from. Optional, so older sidecars load
+    # unchanged.
+    message: str = ""  # one line: what changed in this version
+    via: str = ""  # "mcp" | "rest" | "" (saved before #51)
+    parent: Optional[int] = None  # version this one was derived from
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -124,7 +130,7 @@ class DesignMetadata:
         """Build from a dict, tolerating extra keys (forward-compat)."""
         known = {
             "name", "version", "created_at", "last_modified",
-            "description", "geometry",
+            "description", "geometry", "message", "via", "parent",
         }
         clean = {k: v for k, v in d.items() if k in known}
         if "name" not in clean:
@@ -137,9 +143,13 @@ class DesignMetadata:
 class DesignStore:
     """File-backed persistent design store with per-design versioning."""
 
-    def __init__(self, workspace: Path):
+    def __init__(self, workspace: Path, designs_dir: Optional[Path] = None):
         self.workspace = Path(workspace)
-        self.designs_dir = self.workspace / "designs"
+        # #51: PARTSMITH_DESIGNS_DIR can move the store off the
+        # workspace (e.g. onto a backed-up folder). Default unchanged.
+        self.designs_dir = Path(designs_dir) if designs_dir else self.workspace / "designs"
+        # Held by Versions.save while a version number is picked and written.
+        self.lock = threading.RLock()
         self.designs_dir.mkdir(parents=True, exist_ok=True)
 
     # ── name + path helpers ───────────────────────────────────
@@ -275,6 +285,9 @@ class DesignStore:
         description: str = "",
         geometry: Optional[dict] = None,
         version: Union[int, str] = "auto",
+        message: str = "",
+        via: str = "",
+        parent: Optional[int] = None,
     ) -> DesignMetadata:
         """Save a design version. Returns the persisted metadata.
 
@@ -289,6 +302,7 @@ class DesignStore:
             version: "auto" (default) appends the next unused version;
                      an int targets that specific slot, overwriting any
                      existing content at that version.
+            message, via, parent: #51 provenance; see DesignMetadata.
 
         Raises:
             ValueError: invalid name or version arg.
@@ -339,6 +353,9 @@ class DesignStore:
             last_modified=now,
             description=description,
             geometry=geometry,
+            message=message,
+            via=via,
+            parent=parent,
         )
 
         # Source first (truth), then sidecar
@@ -469,6 +486,10 @@ class DesignStore:
             d.rmdir()
 
         return deleted
+
+    def history(self, name: str) -> list[DesignMetadata]:
+        """#51: metadata for every version, oldest first."""
+        return [self.load(name, version=v)[1] for v in self.list_versions(name)]
 
     def list_all(self) -> list[DesignMetadata]:
         """List all saved designs (latest version of each) sorted by name.
