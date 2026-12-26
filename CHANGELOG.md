@@ -4,6 +4,14 @@ All notable changes to [JLay2026/partsmith](https://github.com/JLay2026/partsmit
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
 
+## [Unreleased]
+
+### Fixed
+- A 3MF of a labelled shape (`shape.label = "lid"`) had two `name`
+  attributes on its object: build123d writes one from the label and
+  `write_3mf` added another. A repeated attribute is invalid XML, which
+  slicers can reject. The writer now keeps one, the model's name.
+
 ## [0.5.0] — 2026-12-17
 
 Host allow-list (breaking for proxied deployments, see below), name and
