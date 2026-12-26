@@ -111,6 +111,11 @@ def test_variables_belong_to_one_design(studio):
     assert studio.run("result = vars.fit.wall", "fresh", save=True)["version"] == 1
 
 
+def test_a_delete_that_finds_nothing_keeps_the_variables(studio):
+    assert studio.store.delete("box", version=1) is False
+    assert len(studio.vars_for("box").list_sets()) == 2
+
+
 def test_feedback_lists_threads(studio):
     studio.run("result = 1", "box", save=True)
     studio.comments.add_thread("box", "hello", 1, [0, 0, 0])

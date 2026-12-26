@@ -100,3 +100,23 @@ def test_stale_keys():
     assert stale_keys(None, {"a": 1}) == []
     assert stale_keys({"a": 1, "b": 2}, {"a": 1, "b": 3}) == ["b"]
     assert stale_keys({"gone": 1}, {}) == ["gone"]
+
+
+def test_updates_at_once_are_all_kept(tmp_path: Path, monkeypatch):
+    import threading
+    import time
+
+    from src.vars_store import VarsStore
+
+    s = VarsStore(tmp_path / "bracket" / "vars.json")
+    read = VarsStore._read
+    monkeypatch.setattr(VarsStore, "_read", lambda self: (read(self), time.sleep(0.01))[0])
+    threads = [
+        threading.Thread(target=s.set_values, args=("fit", {f"v{i}": i}, "values"))
+        for i in range(10)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert s.snapshot() == {f"fit.v{i}": i for i in range(10)}

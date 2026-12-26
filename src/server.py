@@ -841,7 +841,8 @@ def design_mesh(
     variant: Optional[str] = Query(None, pattern=KEY_PATTERN),
 ):
     """Browser mesh of a version (default latest), built with the values
-    it was saved with. Cached."""
+    it was saved with. Cached.
+    Runs the version's saved code when not cached (see SECURITY.md)."""
     _validate_name(name)
     return _studio_call(studio.mesh, name, version, variant)
 
@@ -862,7 +863,8 @@ def design_export(
     """A saved version (default latest), or one part of it, as a file.
     A part stands on the bed in its print orientation unless as_modeled.
     ``all_parts`` (3MF): every part laid flat, side by side, one object
-    each -- no bed size; plates are laid out in the slicer."""
+    each -- no bed size; plates are laid out in the slicer.
+    Runs the version's saved code (see SECURITY.md)."""
     _validate_name(name)
     path = _studio_call(
         studio.export_version, name, version, variant, part=part, format=format,
@@ -879,7 +881,8 @@ def design_fit(
     min_clearance_mm: float = Query(0.2, ge=0.0, le=100.0),
 ):
     """Fit between the parts of a saved version (default latest), as
-    assembled. Slow the first time (booleans), then cached."""
+    assembled. Slow the first time (booleans), then cached.
+    Runs the version's saved code when not cached (see SECURITY.md)."""
     _validate_name(name)
     return _studio_call(studio.fit_version, name, version, variant, min_clearance_mm)
 
@@ -919,7 +922,9 @@ def design_comments(
     faces: bool = True,
 ):
     """Comment threads (with the face each is pinned to, unless
-    faces=false). Parity with partsmith_get_feedback."""
+    faces=false). Parity with partsmith_get_feedback.
+    Finding a face runs the version's saved code when its mesh isn't
+    cached (see SECURITY.md)."""
     _validate_name(name)
     return _studio_call(studio.feedback, name, status=status, faces=faces)
 

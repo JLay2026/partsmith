@@ -100,6 +100,12 @@ last line of defense:
   only where the port is unreachable from any browser. The check is not
   authentication: a client that can reach the port and send an allowed
   Host still gets code execution.
+- **Some GET routes run code** (#51). `GET /design/{name}/mesh`,
+  `/export`, `/fit` and `/comments` (unless `faces=false`) rebuild a
+  saved version, which executes its stored source. This is a decision,
+  not a side effect: they run only code that a caller already past the
+  perimeter saved, never code from the request. A proxy rule that treats
+  GET as read-only must not be used to let less-trusted clients in.
 - The MCP library's own DNS-rebinding setting stays disabled; the
   allow-list above covers `/mcp` and REST with one control.
 - The entrypoint trusts `X-Forwarded-*` headers from any source, so

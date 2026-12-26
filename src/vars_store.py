@@ -51,7 +51,7 @@ _KEY_RE = re.compile(KEY_PATTERN)
 _KINDS = ("values", "table")
 VALUES_ROW = "value"
 
-_lock = threading.Lock()
+_lock = threading.RLock()
 
 
 def var_key(set_name: str, row: str, col: str) -> str:
@@ -181,41 +181,43 @@ class VarsStore:
         for a values set. Returns (set, changes) where each change is
         ``{"key": "set.row.col", "old": ..., "new": ...}``.
         """
-        try:
-            current = self.get(name)
-        except FileNotFoundError:
-            current = {"kind": kind or "table", "columns": [], "rows": []}
-        if kind and kind != current["kind"]:
-            raise ValueError(f"Set {name!r} is a {current['kind']} set, not {kind}")
-        if description is not None:
-            current["description"] = description
-        kind = current["kind"]
-        cols = {c["key"]: c for c in current["columns"]}
-        for c in columns or []:
-            c = {"key": c} if isinstance(c, str) else dict(c)
-            key = _check_key(c.get("key"), "column key")
-            cols[key] = {**cols.get(key, {"key": key}), **c}
-        rows = {r["key"]: r for r in current["rows"]}
-        if kind == "values":
-            values = {VALUES_ROW: values}
-        changes = []
-        for rkey, rvals in values.items():
-            if not isinstance(rvals, dict):
-                raise ValueError(f"values[{rkey!r}] must be an object of column: value")
-            row = rows.setdefault(rkey, {"key": rkey, "label": "", "values": {}})
-            for ckey, v in rvals.items():
-                _check_key(ckey, "column key")
-                cols.setdefault(ckey, {"key": ckey})
-                old = row["values"].get(ckey)
-                if old != v:
-                    changes.append({"key": var_key(name, rkey, ckey), "old": old, "new": v})
-                row["values"][ckey] = v
-        for rkey, label in (row_labels or {}).items():
-            if rkey in rows:
-                rows[rkey]["label"] = label
-        current["columns"] = list(cols.values())
-        current["rows"] = list(rows.values())
-        return self.put(name, current), changes
+        # Read, merge and write as one step, or two calls at once drop one.
+        with _lock:
+            try:
+                current = self.get(name)
+            except FileNotFoundError:
+                current = {"kind": kind or "table", "columns": [], "rows": []}
+            if kind and kind != current["kind"]:
+                raise ValueError(f"Set {name!r} is a {current['kind']} set, not {kind}")
+            if description is not None:
+                current["description"] = description
+            kind = current["kind"]
+            cols = {c["key"]: c for c in current["columns"]}
+            for c in columns or []:
+                c = {"key": c} if isinstance(c, str) else dict(c)
+                key = _check_key(c.get("key"), "column key")
+                cols[key] = {**cols.get(key, {"key": key}), **c}
+            rows = {r["key"]: r for r in current["rows"]}
+            if kind == "values":
+                values = {VALUES_ROW: values}
+            changes = []
+            for rkey, rvals in values.items():
+                if not isinstance(rvals, dict):
+                    raise ValueError(f"values[{rkey!r}] must be an object of column: value")
+                row = rows.setdefault(rkey, {"key": rkey, "label": "", "values": {}})
+                for ckey, v in rvals.items():
+                    _check_key(ckey, "column key")
+                    cols.setdefault(ckey, {"key": ckey})
+                    old = row["values"].get(ckey)
+                    if old != v:
+                        changes.append({"key": var_key(name, rkey, ckey), "old": old, "new": v})
+                    row["values"][ckey] = v
+            for rkey, label in (row_labels or {}).items():
+                if rkey in rows:
+                    rows[rkey]["label"] = label
+            current["columns"] = list(cols.values())
+            current["rows"] = list(rows.values())
+            return self.put(name, current), changes
 
     def delete(self, name: str) -> bool:
         _check_key(name, "set name")

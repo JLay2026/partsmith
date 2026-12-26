@@ -20,11 +20,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import threading
 from pathlib import Path
 from typing import Any, Optional
 
-from .cad_engine import CADEngine
+from .cad_engine import _BUILD_LOCK, CADEngine
 from .comments_store import CommentsStore
 from .design_store import DesignStore
 from .safe_paths import safe_join
@@ -34,8 +33,9 @@ UNSAVED_NAMES = frozenset(("default",))
 
 # Meshes of old versions are rebuilt on demand. The studio can ask for a
 # dozen at once; run them one at a time, so they can't starve the light
-# requests of the GIL.
-_DERIVE_LOCK = threading.Lock()
+# requests of the GIL. It is the build lock: tessellating writes to the
+# shape, and OCCT isn't safe to drive from two threads.
+_DERIVE_LOCK = _BUILD_LOCK
 
 # Bumped when the mesh payload changes shape (2: per-part ranges), so
 # cached meshes and thumbnails are made again.
@@ -159,34 +159,7 @@ class Studio:
         )
         result["version"] = meta.version
         result["saved"] = True
-        state = self.engine.models.get(name)
-        shape = getattr(state, "shape", None)
-        if shape is not None:
-            threading.Thread(
-                target=self._warm,
-                args=(name, meta.version, variant, shape, getattr(state, "parts", None)),
-                daemon=True,
-            ).start()
         return result
-
-    def _warm(
-        self, name: str, version: int, variant: Optional[str], shape: Any,
-        parts: Optional[list] = None,
-    ) -> None:
-        """Cache a new version's mesh from the shape the build just made,
-        after the response, so the studio never rebuilds it."""
-        try:
-            from .mesh import shape_mesh
-
-            _, _, _, variant, key = self._resolve(name, version, variant)
-            with _DERIVE_LOCK:
-                mesh_path = self._cache(name, f"v{version}-{key}.mesh.json")
-                if not mesh_path.exists():
-                    payload = shape_mesh(shape, parts)
-                    payload.update(name=name, version=version, variant=variant)
-                    mesh_path.write_text(json.dumps(payload), encoding="utf-8")
-        except Exception:  # a cache miss later is fine; never fail a build over it
-            pass
 
     @staticmethod
     def _pins(meta, variant: Optional[str]) -> tuple[dict, Optional[str]]:
@@ -261,17 +234,17 @@ class Studio:
             raise ValueError("format must be stl, step or 3mf")
         with _DERIVE_LOCK:
             shape, meta, variant, parts = self.build_version(name, version, variant)
-        stem = f"{name}_v{meta.version}"
-        if variant and meta.variant_set:
-            stem += f"_{variant}"
-        if all_parts:
-            return write_all_parts(parts, name, stem + "_parts", format, self.engine.workspace,
-                                   part=part, as_modeled=as_modeled)
-        if part:
-            spec = find_part(parts, part)
-            shape = spec.shape if as_modeled else print_orient(spec)[0]
-            stem += f"_{spec.name}"
-        return write_shape(shape, stem, format, self.engine.workspace)
+            stem = f"{name}_v{meta.version}"
+            if variant and meta.variant_set:
+                stem += f"_{variant}"
+            if all_parts:
+                return write_all_parts(parts, name, stem + "_parts", format, self.engine.workspace,
+                                       part=part, as_modeled=as_modeled)
+            if part:
+                spec = find_part(parts, part)
+                shape = spec.shape if as_modeled else print_orient(spec)[0]
+                stem += f"_{spec.name}"
+            return write_shape(shape, stem, format, self.engine.workspace)
 
     def fit_version(
         self,

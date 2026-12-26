@@ -20,6 +20,7 @@ are deterministic, unlike mesh triangle counts (tessellation-dependent).
 
 from __future__ import annotations
 
+import functools
 import io
 import sys
 import threading
@@ -39,6 +40,16 @@ MAX_MODELS = 32
 
 # #51: one build at a time (see CADEngine.build).
 _BUILD_LOCK = threading.RLock()
+
+
+def _one_at_a_time(fn):
+    """Hold the build lock: tessellating for an export writes to the shape."""
+    @functools.wraps(fn)
+    def locked(*args, **kwargs):
+        with _BUILD_LOCK:
+            return fn(*args, **kwargs)
+
+    return locked
 
 
 def _user_traceback(exc: BaseException) -> str:
@@ -337,6 +348,7 @@ class CADEngine:
         except Exception as e:
             return {"error": str(e)}
 
+    @_one_at_a_time
     def export(
         self,
         name: Optional[str] = None,
@@ -368,6 +380,7 @@ class CADEngine:
         return write_shape(shape, stem, format, self.workspace)
 
 
+    @_one_at_a_time
     def check_assembly(
         self,
         name: str,
@@ -385,6 +398,7 @@ class CADEngine:
         out = check_parts(state.parts or [], min_clearance_mm, part_a, part_b)
         return {"name": state.name, **out}
 
+    @_one_at_a_time
     def export_plate(
         self,
         names: list[str],

@@ -491,7 +491,9 @@ class DesignStore:
         # Clean up the design dir once its last version is gone (#51:
         # along with the comments that only made sense against it).
         d = self._design_dir(name)
-        if d.exists() and not any(d.glob("v*.py")):
+        # Only when this call removed it: variables may be set before a
+        # design's first build.
+        if deleted and d.exists() and not any(d.glob("v*.py")):
             for child in d.iterdir():
                 if child.is_file():
                     child.unlink()
