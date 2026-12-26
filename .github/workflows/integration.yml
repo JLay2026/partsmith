@@ -42,8 +42,10 @@ jobs:
 
       - name: Start partsmith container
         run: |
+          # PARTSMITH_UI=1: test_studio checks the studio page is served.
           docker run -d --name partsmith \
             -p 127.0.0.1:8123:8123 \
+            -e PARTSMITH_UI=1 \
             partsmith:test
           echo "Waiting for /health (up to 90s)..."
           for i in $(seq 1 45); do

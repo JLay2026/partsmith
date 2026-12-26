@@ -137,3 +137,4 @@ def test_mcp_tools_list_includes_expected_surface(partsmith_url):
     )
     for tool in ("partsmith_check_fit", "partsmith_get_design", "partsmith_export_plate"):
         assert tool in tool_names, f"Missing v0.4.0 {tool}"
+    assert "partsmith_check_assembly" in tool_names, "Missing partsmith_check_assembly"

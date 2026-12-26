@@ -4,6 +4,93 @@ All notable changes to [JLay2026/partsmith](https://github.com/JLay2026/partsmit
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
 
+## [Unreleased]
+
+Studio: versions for every build, a design's own variables, comments
+pinned on the 3D model, and an optional web UI to see all of it. All
+opt-in (`PARTSMITH_AUTOSAVE`, `PARTSMITH_UI`); existing calls and files
+behave as before. No dependency changes.
+
+### Added
+- **Every build can be a version.** With `PARTSMITH_AUTOSAVE=1` (or
+  `save=true` per call) `create_model` / `modify_model` keep each
+  successful build of a named model as the next version, with a
+  `message`, `via` (mcp / rest / ui), `parent` and the variable values it
+  read; identical rebuilds save nothing. Why: saving is a separate
+  `save_design` step, so iterations an agent didn't save can't be
+  stepped back through or diffed; most designs on a live store sit at
+  version 1. `save_design` also takes `message`. `list_versions` returns the
+  per-version history.
+- **A design's own variables** (`designs/{name}/vars.json`): "values"
+  sets and "table" sets (rows sharing columns, e.g. one per printer),
+  read in code as `vars.fit.wall` / `vars.printers.h2s.chute_w`; build
+  per row with `variant_set` (`variant`, `row` in scope). Each version
+  records what it read and rebuilds with those values; changing a value
+  the latest version read rebuilds it. Why: one source serving several
+  printers or fits was being done with hand-rolled switches (the shipper
+  designs' `MODE=bottom_text`), and tuning a dimension meant editing
+  code. MCP `partsmith_list_vars`, `partsmith_set_vars`,
+  `partsmith_rebuild_design`; REST under `/design/{name}/vars`.
+- **Comments pinned on the model** (`designs/{name}/comments.json`):
+  a thread is pinned to a version, a point, its normal and the B-rep face
+  index. MCP `partsmith_get_feedback` resolves the face (type, area,
+  center, normal); `partsmith_reply_to_comments` answers, resolves and
+  reopens; prompt `work_on_comments`. REST under
+  `/design/{name}/comments`.
+- **Studio web UI** (`PARTSMITH_UI=1`, `/ui/`): designs with thumbnails,
+  a 3D viewer with face picking, a version timeline, version compare
+  (ghost overlay), source diffs, comment threads and the variable tables.
+  No build step: three.js 0.187 and Preact 11 (both MIT, licence texts
+  shipped beside the bundle) vendored as one ES module by
+  `scripts/vendor-web.sh`; templates use a ~130-line `src/web/html.js`
+  rather than htm, which is Apache-2.0. Supporting REST: `/studio/designs`,
+  `/design/{name}/history`, `/mesh`, `/thumbnail.png` (drawn in the
+  browser by the viewer and stored, since matplotlib's painter's
+  algorithm mis-orders tessellated CAD faces), `/rebuild`.
+- **Several parts in one design**: `result = parts(body=b, lid=as_part(l,
+  color=..., print_rotation=...))` (also a dict of name → shape). Parts
+  are modeled in assembled position; each keeps its own export
+  (`part=`, laid flat for printing unless `as_modeled`), measure, 3D
+  render, printability and comments (`anchor.part`, face index within
+  the part), while every other tool sees the whole design as one
+  labelled Compound. `geometry.parts` summarises each part per version;
+  the browser mesh carries per-part ranges; the studio colours each
+  part, lists them (hide, solo, download) and pins comments to a part.
+  REST `/design/{name}/export` downloads a saved version or one part.
+  Why: the ROADMAP's top pain from real use is multi-part designs that
+  must mate (sw2 tray + wing + bar), today split across unrelated model
+  names with nothing tying their sizes or versions together.
+- **How parts go together**: `as_part(..., motion=, step=)` with
+  `slide_in`, `snap_in`, `hinge`, `screw_in` and `twist_lock` (injected
+  like `parts`). Motions are data in `geometry.parts` and the mesh; the
+  studio plays them (▶ Assemble / `A`, a scrubber, the step list,
+  Explode) and pins follow their part. Why: whether a lid clips down or
+  a latch slides across is part of the design, and seeing it move shows
+  when a part can't get past another.
+- **Fit between parts**: `partsmith_check_assembly` / `POST
+  /analyze/assembly` (loaded model) and `GET /design/{name}/fit` (saved
+  version, cached) check each close pair of parts as assembled
+  (`interferes` / `tight` / `touching` / `clear`); the studio's Fit tab
+  shows a pair on its own with the overlap boxed.
+- **All parts in one 3MF**: `all_parts=true` (format 3mf) on
+  `partsmith_export`, `/export` and `/design/{name}/export` writes every
+  part laid flat, side by side, one named object each ("All parts ·
+  3MF" in the studio's parts list). No bed size is checked: laying parts
+  out on plates belongs to the slicer or a print planner.
+- Studio comments: `C` then click, or Alt-click, opens the comment box
+  on the model beside its pin with the cursor in it (Enter posts, Esc
+  cancels); it follows the camera.
+- `PARTSMITH_DESIGNS_DIR` moves the design store off the workspace.
+
+### Changed
+- `CADEngine.build()` runs code without registering a model (the studio
+  rebuilds old versions for their meshes); builds are serialized with a
+  lock, since the stdout swap is process-wide and OCCT isn't thread-safe.
+- `delete_design` of a design's last version also removes its comments
+  and variables.
+- The integration container runs with `PARTSMITH_UI=1`; the lightweight
+  CI job runs the new stdlib-only tests.
+
 ## [0.5.0] — 2026-12-17
 
 Host allow-list (breaking for proxied deployments, see below), name and
@@ -64,6 +151,13 @@ dependency changes.
 - README and `docs/ARCHITECTURE.md` show the request path as a diagram,
   light or dark to match the reader's theme, in place of a text sketch.
   `docs/architecture.py` generates both SVG files.
+
+### Fixed
+- Deleting a design (or a version) now drops its studio cache, so a new
+  design of the same name doesn't show the old one's thumbnail.
+- A 3MF of a labelled shape (every part of a `parts(...)` design) had
+  two `name` attributes per object: invalid XML. The writer now keeps
+  one.
 
 ## [0.4.5] — 2026-11-15
 

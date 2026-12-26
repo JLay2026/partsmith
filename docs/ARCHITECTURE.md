@@ -42,12 +42,13 @@ stateful long-poll that hung strict clients.
 
 ## 2. Components
 
-About 4,000 lines of Python in thirteen modules under `src/`.
+About 6,500 lines of Python in eighteen modules under `src/`, plus the
+optional studio UI in `src/web/` (Unreleased).
 
 | Module | Holds | Depends on |
 |---|---|---|
 | `server.py` | The FastAPI app, request schemas, every REST route, the Host allow-list and body-size middleware, the MCP mount | all of the below |
-| `mcp_transport.py` | `build_mcp()`: the 21 `partsmith_*` tools, the file-response contract (section 5), the opt-in preview | engine, store, renderer, analysis modules |
+| `mcp_transport.py` | `build_mcp()`: the 27 `partsmith_*` tools and the `work_on_comments` prompt, the file-response contract (section 5), the opt-in preview | engine, store, renderer, analysis modules |
 | `cad_engine.py` | `CADEngine`: code execution, the model registry, measure, export | build123d |
 | `design_store.py` | `DesignStore`: versioned source on disk, diff, the versioned-name warning | standard library only |
 | `renderer.py` | 3D, 2D, multiview, section and drawing renders to PNG | matplotlib (Agg), trimesh, numpy |
@@ -58,11 +59,18 @@ About 4,000 lines of Python in thirteen modules under `src/`.
 | `partsmith_helpers.py` | Seven helpers injected into the execution namespace | build123d |
 | `safe_paths.py` | The one name check (`is_valid_name`) and the one contained path join (`safe_join`) | standard library only |
 | `host_check.py` | `HostCheckMiddleware`: refuses any Host not in `PARTSMITH_ALLOWED_HOSTS` | standard library only |
+| `studio.py` | `Studio` (Unreleased): autosaved versions with provenance, a design's variables in scope, rebuilding a version as it was made, cached meshes, stored thumbnails, comment feedback for the agent; shared by REST, MCP and the UI | engine, store, `vars_store`, `comments_store` |
+| `vars_store.py` | A design's variable sets (`vars.json`) and the `vars` object a build reads through, which records every read | standard library only |
+| `comments_store.py` | Comment threads pinned to a version, point, normal and face (`comments.json`) | `design_store` |
+| `assembly.py` | Multi-part designs (Unreleased): `parts` / `as_part`, motions, print orientation, fit between parts | build123d, `fit_check` |
+| `mesh.py` | Per-face tessellation and sampled edges for the browser viewer | numpy |
+| `web/` | The studio: static ES modules (Preact + three.js vendored as one MIT bundle, our own `html.js` templates); served at `/ui/` only with `PARTSMITH_UI=1` | the REST routes |
 | `__init__.py` | `__version__`, the single source the release guard checks | none |
 
-`design_store.py`, `bed_fit.py`, `safe_paths.py` and `host_check.py` import
-nothing heavy on purpose: their tests run in the lightweight CI job without
-build123d or OpenCascade installed.
+`design_store.py`, `bed_fit.py`, `safe_paths.py`, `host_check.py`,
+`vars_store.py`, `comments_store.py` and `studio.py` import nothing heavy
+on purpose: their tests run in the lightweight CI job without build123d
+or OpenCascade installed.
 
 ## 3. State
 
@@ -74,7 +82,7 @@ different things.
 | What it is | A named build123d shape plus the code that made it | Versioned source code plus a metadata sidecar |
 | Where it lives | `CADEngine.models`, an LRU `OrderedDict` capped at 32 | `{workspace}/designs/{name}/vN.py` and `vN.json` |
 | Survives a restart | No | Yes |
-| Created by | `create_model`, `modify_model`, `load_design`, `save_design` | `save_design` |
+| Created by | `create_model`, `modify_model`, `load_design`, `save_design` | `save_design`; #51: also every named `create_model` / `modify_model` with autosave on or `save=true` |
 
 Source files are the truth. A sidecar records the description and a geometry
 snapshot (bounding box, volume, surface area, face, edge and vertex counts),
@@ -82,6 +90,17 @@ which is what lets `diff_designs` report geometry deltas without re-executing
 either version. A missing or corrupt sidecar is rebuilt from defaults. Designs
 saved in the flat pre-0.2.7 layout are read as version 1 and migrated on their
 next save.
+
+#51: a version's sidecar also records its `message`, `via`, `parent`,
+`variant_set` / `variant` and `vars_used`, the variable values the build read.
+Beside the versions sit `vars.json`, the design's current variable sets, and
+`comments.json`, its comment threads. An old version is rebuilt (for its mesh or
+a comment's face) with its `vars_used` pinned, so it comes out as it was made.
+Meshes are cached under `/renders/studio-cache/`, keyed by a hash of source,
+pinned values and variant; a new version's mesh is cached right after its
+build. Thumbnails are drawn by the studio in the browser from that mesh, with
+its three.js viewer, and stored beside it: matplotlib sorts triangles instead
+of using a depth buffer, which mangles tessellated CAD faces.
 
 Two more directories hold derived files, both disposable: `/renders` caches
 PNGs, and `/workspace` holds exports, served back by `GET /workspace/{filename}`.

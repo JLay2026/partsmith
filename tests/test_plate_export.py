@@ -126,6 +126,25 @@ def test_write_3mf_named_objects_roundtrip(tmp_path):
     assert sorted(round(s.volume, 1) for s in back) == [64.0, 1000.0]
 
 
+def test_write_3mf_labelled_shape_gets_one_name(tmp_path):
+    """A labelled shape (parts(...) labels each part) must not end up with
+    two name attributes: that is invalid XML and slicers reject it."""
+    import xml.etree.ElementTree as ET
+
+    from src.plate_export import write_3mf
+
+    shape = _box(10, 10, 10)
+    shape.label = "lid"
+    path = tmp_path / "p.3mf"
+    write_3mf([("box_lid", shape, (0, 0, 0))], path)
+    xml = zipfile.ZipFile(path).read("3D/3dmodel.model")
+    tags = re.findall(rb"<object [^>]*>", xml)
+    assert any(b'partnumber="box_lid"' in t for t in tags)
+    assert all(t.count(b" name=") <= 1 for t in tags)
+    ET.fromstring(xml)  # parses
+    assert re.findall(rb'<object [^>]*name="([^"]+)"', xml) == [b"box_lid"]
+
+
 def test_engine_3mf_export_is_real_3mf(tmp_path):
     """Regression: before v0.4.0, format='3mf' silently wrote an STL."""
     from src.cad_engine import CADEngine
