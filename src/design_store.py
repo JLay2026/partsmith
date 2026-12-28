@@ -42,6 +42,7 @@ Key distinctions (unchanged from v0.2.4):
 from __future__ import annotations
 
 import difflib
+import functools
 import json
 import re
 import threading
@@ -140,6 +141,17 @@ class DesignMetadata:
         return cls(**clean)
 
 
+def _one_at_a_time(method):
+    """Hold the store's lock for the whole call."""
+
+    @functools.wraps(method)
+    def run(self, *args, **kwargs):
+        with self.lock:
+            return method(self, *args, **kwargs)
+
+    return run
+
+
 class DesignStore:
     """File-backed persistent design store with per-design versioning."""
 
@@ -148,7 +160,8 @@ class DesignStore:
         # #51: PARTSMITH_DESIGNS_DIR can move the store off the
         # workspace (e.g. onto a backed-up folder). Default unchanged.
         self.designs_dir = Path(designs_dir) if designs_dir else self.workspace / "designs"
-        # Held by Versions.save while a version number is picked and written.
+        # Held by save and delete, so two saves can't pick the same version
+        # number. Reentrant: Versions holds it across its check and the save.
         self.lock = threading.RLock()
         self.designs_dir.mkdir(parents=True, exist_ok=True)
 
@@ -278,6 +291,7 @@ class DesignStore:
 
     # ── public API: save / load / delete / list / diff ────────
 
+    @_one_at_a_time
     def save(
         self,
         name: str,
@@ -420,6 +434,7 @@ class DesignStore:
         metadata.version = target_version
         return code, metadata
 
+    @_one_at_a_time
     def delete(
         self,
         name: str,
@@ -488,8 +503,15 @@ class DesignStore:
         return deleted
 
     def history(self, name: str) -> list[DesignMetadata]:
-        """#51: metadata for every version, oldest first."""
-        return [self.load(name, version=v)[1] for v in self.list_versions(name)]
+        """#51: metadata for every version, oldest first. A version deleted
+        while this reads is left out."""
+        out: list[DesignMetadata] = []
+        for v in self.list_versions(name):
+            try:
+                out.append(self.load(name, version=v)[1])
+            except FileNotFoundError:
+                continue
+        return out
 
     def list_all(self) -> list[DesignMetadata]:
         """List all saved designs (latest version of each) sorted by name.

@@ -34,7 +34,6 @@ import base64
 import functools
 import hashlib
 import os
-import threading
 from pathlib import Path
 from typing import Optional, Union
 
@@ -143,8 +142,6 @@ def build_mcp(
 ) -> FastMCP:
     """Build a FastMCP server exposing partsmith tools."""
     mcp = FastMCP("partsmith")
-    # Tools run in threads: two saves must not pick the same version number.
-    store_lock = threading.Lock()
 
     def tool(fn):
         """Register a tool that runs in a thread, under one time limit.
@@ -237,9 +234,9 @@ def build_mcp(
         server runs with PARTSMITH_AUTOSAVE=1, a successful build becomes
         the next version of the design ``name`` and the result carries
         ``version``. Pass a one-line ``message`` saying what changed
-        ("indent the +X face 2 mm"); partsmith_list_versions shows it. A
-        build identical to the latest version saves nothing, and the
-        scratch name "default" is never saved.
+        ("indent the +X face 2 mm"); partsmith_list_versions with
+        ``history=True`` shows it. A build identical to the latest version
+        saves nothing, and the scratch name "default" is never saved.
 
         Naming: pick one stable name per part ("bracket", not
         "bracket_v2") and keep re-using it as you iterate. The design
@@ -667,11 +664,10 @@ def build_mcp(
             geometry = execution_result["geometry"]
 
         try:
-            with store_lock:
-                metadata = versions.save(
-                    name, code, description=description, geometry=geometry,
-                    version=version, message=message, via="mcp",
-                )
+            metadata = versions.save(
+                name, code, description=description, geometry=geometry,
+                version=version, message=message, via="mcp",
+            )
         except ValueError as e:
             return {"error": f"Invalid name or version: {e}"}
         except OSError as e:
@@ -742,23 +738,29 @@ def build_mcp(
         return {"designs": [m.to_dict() for m in store.list_all()]}
 
     @tool
-    def partsmith_list_versions(name: str) -> dict:
+    def partsmith_list_versions(name: str, history: bool = False) -> dict:
         """v0.2.7: list version numbers for a saved design.
 
         Args:
             name: Design identifier.
+            history: Also return every version's metadata. Ask for it
+                before a diff, or when picking a version to roll back
+                to; leave it off to find the latest number.
 
         Returns:
             name, versions (list[int], sorted ascending).
             Empty list if the design has no saved versions.
-            history (list, oldest first): each version's metadata --
+            With history: history (list, oldest first), each version's
             message, via (mcp / rest), parent, created_at, geometry.
         """
         try:
             numbers = store.list_versions(name)
         except ValueError as e:
             return {"error": f"Invalid name: {e}"}
-        return {"name": name, "versions": numbers, "history": versions.history(name)}
+        out = {"name": name, "versions": numbers}
+        if history:
+            out["history"] = versions.history(name)
+        return out
 
     @tool
     def partsmith_diff_designs(
@@ -821,8 +823,7 @@ def build_mcp(
             version: echoed back (None means all).
         """
         try:
-            with store_lock:
-                deleted = store.delete(name, version=version)
+            deleted = store.delete(name, version=version)
         except ValueError as e:
             return {"error": f"Invalid name or version: {e}"}
         except OSError as e:

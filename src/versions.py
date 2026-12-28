@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 from typing import Optional, Union
 
-from .cad_engine import CADEngine
+from .cad_host import CADHost
 from .design_store import DesignMetadata, DesignStore, versioned_name_warning
 
 # execute_code's default name: a scratch pad, never kept as a design.
@@ -27,7 +27,7 @@ def autosave_default() -> bool:
 
 
 class Versions:
-    def __init__(self, engine: CADEngine, store: DesignStore):
+    def __init__(self, engine: CADHost, store: DesignStore):
         self.engine = engine
         self.store = store
 
@@ -99,8 +99,8 @@ class Versions:
     ) -> DesignMetadata:
         """DesignStore.save with provenance. The parent is the version
         before this one: the latest, or for an explicit ``version`` slot
-        the newest one below it. One save at a time, so two can't pick
-        the same number."""
+        the newest one below it. The lock spans both steps, so the parent
+        is still the latest when the version is written."""
         with self.store.lock:
             below = [
                 v for v in self.store.list_versions(name)

@@ -16,9 +16,10 @@ this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
   back through or diffed, and `vise_hanger_v2`…`_v8` is what happened
   instead.
 - **Versions say where they came from** (#51): `message` (one line on what
-  changed), `via` (`mcp` / `rest`) and `parent`, in the sidecar and in a
-  new `history` list on `partsmith_list_versions` and
-  `GET /design/{name}/versions`. `save_design` takes `message` too. Older
+  changed), `via` (`mcp` / `rest`) and `parent`, in the sidecar. Pass
+  `history=true` to `partsmith_list_versions` or
+  `GET /design/{name}/versions` to get them for every version; without it
+  the answer is as before. `save_design` takes `message` too. Older
   sidecars load unchanged.
 - `PARTSMITH_DESIGNS_DIR` moves the design store off the workspace, e.g.
   onto a backed-up folder. Default unchanged.
@@ -51,7 +52,8 @@ this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
   `write_3mf` added another. A repeated attribute is invalid XML, which
   slicers can reject. The writer now keeps one, the model's name.
 - Two saves of one design at the same moment could pick the same version
-  number, and the second overwrote the first. Saves now take turns.
+  number, and the second overwrote the first. `DesignStore` now saves and
+  deletes one at a time, whoever calls it.
 
 ### Changed
 - **Meshes use a tolerance in mm, the same for renders, printability, STL

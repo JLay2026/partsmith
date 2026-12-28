@@ -209,8 +209,8 @@ designs/bracket/
   `modify_model` of a named model becomes the next version of that design,
   with a one-line `message`. A build identical to the latest version saves
   nothing, and the scratch name `default` is never saved.
-- **Where a version came from** (unreleased): `history` on
-  `partsmith_list_versions` and `GET /design/{name}/versions` gives each
+- **Where a version came from** (unreleased): `history=true` on
+  `partsmith_list_versions` or `GET /design/{name}/versions` gives each
   version's `message`, `via` (`mcp` / `rest`) and `parent`.
 
 ## REST tool surface
@@ -238,7 +238,7 @@ designs/bracket/
 | `/design/{name}` | GET | Load source + metadata (`?version=N`) | v0.2.4 |
 | `/design/{name}` | DELETE | Delete a version, or all (`?version=N`) | v0.2.4 |
 | `/design/{name}/load` | POST | Load + execute a design as a model (`?version=N`) | v0.2.4 |
-| `/design/{name}/versions` | GET | List version numbers, with each version's `history` (`message`, `via`, `parent`, geometry) | v0.2.7 (history unreleased) |
+| `/design/{name}/versions` | GET | List version numbers; `?history=true` adds each version's `message`, `via`, `parent` and geometry | v0.2.7 (history unreleased) |
 | `/design/{name}/diff` | GET | Diff two versions (`?v1=&v2=`) | v0.2.7 |
 
 ## MCP tools
@@ -266,7 +266,7 @@ All prefixed `partsmith_` to avoid collisions in multi-server setups.
 | `partsmith_get_design` | Read a saved design's source (no execution) | v0.4.0 |
 | `partsmith_list_designs` | List saved designs | v0.2.4 |
 | `partsmith_delete_design` | Delete a design / version | v0.2.4 |
-| `partsmith_list_versions` | List a design's versions, with their `history` | v0.2.7 (history unreleased) |
+| `partsmith_list_versions` | List a design's versions; `history=true` adds where each came from | v0.2.7 (history unreleased) |
 | `partsmith_diff_designs` | Diff two versions (source + geometry deltas) | v0.2.7 |
 
 ### File handoff: inline vs URL

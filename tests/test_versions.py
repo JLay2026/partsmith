@@ -103,6 +103,36 @@ def test_saves_at_once_get_their_own_numbers(versions):
     assert [h["parent"] for h in versions.history("box")] == [None, *range(1, 12)]
 
 
+def test_the_store_itself_takes_turns(tmp_path: Path):
+    """Not only through Versions: any caller of save gets its own number."""
+    from src.design_store import DesignStore
+
+    store = DesignStore(tmp_path)
+    for n in range(20):
+        start = threading.Barrier(4)
+        got = []
+
+        def save(i, name=f"box{n}", start=start, got=got):
+            start.wait()
+            got.append(store.save(name, f"# {i}").version)
+
+        threads = [threading.Thread(target=save, args=(i,)) for i in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert sorted(got) == [1, 2, 3, 4]
+
+
+def test_history_leaves_out_a_version_deleted_meanwhile(versions, monkeypatch):
+    for i in (1, 2, 3):
+        versions.save("box", f"v{i}")
+    listed = versions.store.list_versions("box")
+    versions.store.delete("box", version=2)
+    monkeypatch.setattr(versions.store, "list_versions", lambda name: listed)
+    assert [h["version"] for h in versions.history("box")] == [1, 3]
+
+
 def test_old_sidecars_load_without_provenance(versions):
     versions.save("box", "v1")
     side = versions.store.designs_dir / "box" / "v1.json"

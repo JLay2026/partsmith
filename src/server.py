@@ -630,9 +630,10 @@ def list_designs():
 
 
 @app.get("/design/{name}/versions")
-def list_design_versions(name: str):
-    """v0.2.7: list all version numbers for a design. #51: ``history``
-    has each version's metadata (message, via, parent, geometry)."""
+def list_design_versions(name: str, history: bool = False):
+    """v0.2.7: list all version numbers for a design. #51: with
+    ``?history=true``, each version's metadata too (message, via, parent,
+    geometry)."""
     _validate_name(name)
     try:
         numbers = store.list_versions(name)
@@ -640,7 +641,10 @@ def list_design_versions(name: str):
         raise HTTPException(400, str(e))
     if not numbers:
         raise HTTPException(404, f"Design not found: {name}")
-    return {"name": name, "versions": numbers, "history": versions.history(name)}
+    out = {"name": name, "versions": numbers}
+    if history:
+        out["history"] = versions.history(name)
+    return out
 
 
 @app.get("/design/{name}/diff")

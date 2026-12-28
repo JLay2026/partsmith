@@ -35,8 +35,12 @@ def test_builds_become_versions_over_rest_and_mcp(partsmith_url):
         r = _tool(url, "partsmith_modify_model", name=NAME, code="result = Box(9, 9, 9)")
         assert "version" not in r
 
-        mcp = _tool(url, "partsmith_list_versions", name=NAME)
-        rest = requests.get(f"{url}/design/{NAME}/versions", timeout=30).json()
+        plain = {"name": NAME, "versions": [1, 2, 3]}
+        assert _tool(url, "partsmith_list_versions", name=NAME) == plain
+        assert requests.get(f"{url}/design/{NAME}/versions", timeout=30).json() == plain
+
+        mcp = _tool(url, "partsmith_list_versions", name=NAME, history=True)
+        rest = requests.get(f"{url}/design/{NAME}/versions?history=true", timeout=30).json()
         assert mcp == rest and mcp["versions"] == [1, 2, 3]
         assert [(h["message"], h["via"], h["parent"]) for h in mcp["history"]] == [
             ("first", "rest", None), ("taller", "mcp", 1), ("taller still", "mcp", 2)]

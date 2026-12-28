@@ -54,7 +54,7 @@ About 5,000 lines of Python in eighteen modules under `src/`.
 | `troubleshooting.py` | What a failure means and what to try next, from the operation and the caller's line | standard library only |
 | `cad_engine.py` | `CADEngine`: code execution, the model registry, measure, export | build123d |
 | `design_store.py` | `DesignStore`: versioned source on disk, diff, the versioned-name warning | standard library only |
-| `versions.py` | `Versions`: builds kept as versions when asked (`PARTSMITH_AUTOSAVE` / `save`), and where each came from; shared by REST and MCP | engine, store |
+| `versions.py` | `Versions`: builds kept as versions when asked (`PARTSMITH_AUTOSAVE` / `save`), and where each came from; shared by REST and MCP | `cad_host`, store |
 | `renderer.py` | 3D, 2D, multiview, section and drawing renders to PNG | matplotlib (Agg), trimesh, numpy |
 | `printability.py` | Watertight, manifold and minimum-dimension checks | `meshing`, `bed_fit` |
 | `meshing.py` | Shape to triangles at one precision, in mm, for renders, checks, STL and 3MF | build123d, OCP, trimesh |
