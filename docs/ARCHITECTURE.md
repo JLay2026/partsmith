@@ -1,7 +1,7 @@
 # partsmith architecture
 
-**Status:** Current as of v0.5.0
-**Date:** 2026-12-17
+**Status:** Current as of v0.6.0
+**Date:** 2026-12-28
 **Related:** [`README.md`](../README.md) (tool and endpoint tables),
 [`SECURITY.md`](../SECURITY.md) (threat model), [`ROADMAP.md`](../ROADMAP.md)
 (direction), [`CHANGELOG.md`](../CHANGELOG.md) (why each release changed what it did)

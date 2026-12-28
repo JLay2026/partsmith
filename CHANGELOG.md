@@ -6,6 +6,13 @@ this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-28
+
+A build that hangs or runs out of memory no longer takes the server down,
+failures say what to try next, and builds can be kept as versions. No
+dependency changes. **Check two things before upgrading:** the new time
+and memory limits, and the slightly coarser curves, both under Changed.
+
 ### Added
 - **Every build can be a version** (#51). With `PARTSMITH_AUTOSAVE=1`, or
   `save=true` on one call, `create_model` / `modify_model` keep each
@@ -62,9 +69,10 @@ this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
   each edge's length, so a part with many short edges got an extremely fine
   mesh: a smooth loft of 56 faces took 91 s, 1.8 GB and 1.8 million
   triangles, and its printability check ran out of memory. **Printed curves
-  change slightly:** small ones (under about 80 mm radius) are coarser than
-  before, larger ones finer. Set a smaller tolerance for tight fits. STEP
-  is exact and unaffected.
+  are slightly coarser than before:** a flat side falls up to 0.011 mm
+  inside a 9 mm radius (was 0.003) and 0.049 mm inside a 125 mm one (was
+  0.039). Set a smaller tolerance for tight fits. STEP is exact and
+  unaffected.
 - REST answers 504 when CAD work passes the time limit, 503 when earlier
   work had used it up, and 500 when it ran out of memory or crashed.
   `POST /model/create`, `/model/modify` and `/design/save` still answer

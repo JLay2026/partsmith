@@ -62,7 +62,7 @@ with
 ```bash
 cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-identity-regexp '^https://github\.com/JLay2026/partsmith/\.github/workflows/release\.yml@refs/tags/v' \
-  ghcr.io/jlay2026/partsmith:0.5.0
+  ghcr.io/jlay2026/partsmith:0.6.0
 ```
 
 Available tags: <https://github.com/JLay2026/partsmith/pkgs/container/partsmith>.
@@ -81,7 +81,7 @@ sudo chown -R 1000:1000 /srv/partsmith/workspace /srv/partsmith/renders
 ```yaml
 services:
   partsmith:
-    image: ghcr.io/jlay2026/partsmith:0.5.0
+    image: ghcr.io/jlay2026/partsmith:0.6.0
     container_name: partsmith
     restart: unless-stopped
     ports:
@@ -100,7 +100,7 @@ services:
 ```bash
 docker compose up -d
 curl http://127.0.0.1:8123/health
-# {"status":"ok","version":"0.5.0"}
+# {"status":"ok","version":"0.6.0"}
 ```
 
 Then put an authenticating reverse proxy in front of it (see
@@ -113,10 +113,10 @@ docker run -d --name partsmith \
   -p 127.0.0.1:8123:8123 \
   -v /srv/partsmith/workspace:/workspace \
   -v /srv/partsmith/renders:/renders \
-  ghcr.io/jlay2026/partsmith:0.5.0
+  ghcr.io/jlay2026/partsmith:0.6.0
 
 curl http://127.0.0.1:8123/health
-# {"status":"ok","version":"0.5.0"}
+# {"status":"ok","version":"0.6.0"}
 ```
 
 ### Option C — local dev (build from source)
@@ -204,12 +204,12 @@ designs/bracket/
 - `diff_designs(name, v1, v2)` returns a unified source diff plus
   volume / surface-area / bounding-box deltas — "is v3 actually better
   than v2 in the ways I care about?" answered at a glance.
-- **Keep every build** (unreleased, opt-in): with `PARTSMITH_AUTOSAVE=1`,
+- **Keep every build** (v0.6.0+, opt-in): with `PARTSMITH_AUTOSAVE=1`,
   or `save=true` on one call, each successful `create_model` /
   `modify_model` of a named model becomes the next version of that design,
   with a one-line `message`. A build identical to the latest version saves
   nothing, and the scratch name `default` is never saved.
-- **Where a version came from** (unreleased): `history=true` on
+- **Where a version came from** (v0.6.0+): `history=true` on
   `partsmith_list_versions` or `GET /design/{name}/versions` gives each
   version's `message`, `via` (`mcp` / `rest`) and `parent`.
 
@@ -217,7 +217,7 @@ designs/bracket/
 
 | Endpoint | Method | Purpose | Since |
 |---|---|---|---|
-| `/health` | GET | `{"status":"ok","version":"X","worker":{…}}`; `worker` is the CAD process: state, jobs stopped, last stop | v0.1 (`worker` unreleased) |
+| `/health` | GET | `{"status":"ok","version":"X","worker":{…}}`; `worker` is the CAD process: state, jobs stopped, last stop | v0.1 (`worker` v0.6.0) |
 | `/model/create` | POST | Execute build123d code, store as named model, return geometry + base64 preview | v0.1 |
 | `/model/modify` | POST | Re-execute for an existing name | v0.1 |
 | `/model/list` | GET | List loaded models | v0.1 |
@@ -238,7 +238,7 @@ designs/bracket/
 | `/design/{name}` | GET | Load source + metadata (`?version=N`) | v0.2.4 |
 | `/design/{name}` | DELETE | Delete a version, or all (`?version=N`) | v0.2.4 |
 | `/design/{name}/load` | POST | Load + execute a design as a model (`?version=N`) | v0.2.4 |
-| `/design/{name}/versions` | GET | List version numbers; `?history=true` adds each version's `message`, `via`, `parent` and geometry | v0.2.7 (history unreleased) |
+| `/design/{name}/versions` | GET | List version numbers; `?history=true` adds each version's `message`, `via`, `parent` and geometry | v0.2.7 (history v0.6.0) |
 | `/design/{name}/diff` | GET | Diff two versions (`?v1=&v2=`) | v0.2.7 |
 
 ## MCP tools
@@ -266,7 +266,7 @@ All prefixed `partsmith_` to avoid collisions in multi-server setups.
 | `partsmith_get_design` | Read a saved design's source (no execution) | v0.4.0 |
 | `partsmith_list_designs` | List saved designs | v0.2.4 |
 | `partsmith_delete_design` | Delete a design / version | v0.2.4 |
-| `partsmith_list_versions` | List a design's versions; `history=true` adds where each came from | v0.2.7 (history unreleased) |
+| `partsmith_list_versions` | List a design's versions; `history=true` adds where each came from | v0.2.7 (history v0.6.0) |
 | `partsmith_diff_designs` | Diff two versions (source + geometry deltas) | v0.2.7 |
 
 ### File handoff: inline vs URL
@@ -294,18 +294,18 @@ with the same auth headers.
 | `PARTSMITH_MAX_BODY_BYTES` | `1048576` (1 MiB) | Reject REST requests larger than this. `/mcp` is exempt. |
 | `PARTSMITH_INLINE_MAX_BYTES` | `8388608` (8 MiB) | MCP file payloads above this return a `url_path` instead of inlining. |
 | `PARTSMITH_BED_MM` | `256,256,256` (Bambu X1C) | Build volume `x,y,z` in mm for the printability bed-fit check. Per-call `bed_mm` overrides it. |
-| `PARTSMITH_MESH_TOLERANCE_MM` | `0.1` | Furthest a triangle may lie from the true surface, in renders, checks, STL and 3MF (unreleased). Smaller is finer, slower and larger. STEP exports are exact and unaffected. |
-| `PARTSMITH_OP_TIMEOUT_S` | `45` | Seconds one request may spend on CAD work, waiting included (unreleased). Keep it below your gateway's or client's own timeout, often 60 s. |
-| `PARTSMITH_WORKER_MEMORY_MB` | `1536` | MiB the CAD worker may hold before its job is stopped (unreleased). Keep it a few hundred below the container's memory limit; `0` turns the check off. |
-| `PARTSMITH_DESIGNS_DIR` | `{workspace}/designs` | Where saved designs live (unreleased). Mount it writable by uid 1000. |
-| `PARTSMITH_AUTOSAVE` | `0` | `1`: keep every successful named build as the next version (unreleased). Per-call `save` overrides it. |
+| `PARTSMITH_MESH_TOLERANCE_MM` | `0.1` | Furthest a triangle may lie from the true surface, in renders, checks, STL and 3MF (v0.6.0+). Smaller is finer, slower and larger. STEP exports are exact and unaffected. |
+| `PARTSMITH_OP_TIMEOUT_S` | `45` | Seconds one request may spend on CAD work, waiting included (v0.6.0+). Keep it below your gateway's or client's own timeout, often 60 s. |
+| `PARTSMITH_WORKER_MEMORY_MB` | `1536` | MiB the CAD worker may hold before its job is stopped (v0.6.0+). Keep it a few hundred below the container's memory limit; `0` turns the check off. |
+| `PARTSMITH_DESIGNS_DIR` | `{workspace}/designs` | Where saved designs live (v0.6.0+). Mount it writable by uid 1000. |
+| `PARTSMITH_AUTOSAVE` | `0` | `1`: keep every successful named build as the next version (v0.6.0+). Per-call `save` overrides it. |
 
 ## Operational notes
 
 - **Models are in-memory; designs are on disk.** Container restart
   wipes the model registry (LRU-capped at 32) but never the design
   store. Use `save_design` to persist anything you want to keep.
-- **CAD work is limited** (unreleased) — it runs in a worker process.
+- **CAD work is limited** (v0.6.0+) — it runs in a worker process.
   A build, render or export that passes the time or memory limit is
   stopped with an error naming the line it was on, and the server keeps
   answering. REST returns 504 for the time limit, 503 if earlier work
@@ -339,7 +339,7 @@ Two GitHub Actions workflows run on every PR + push to main:
 
   ```bash
   docker run -d --rm -p 127.0.0.1:8123:8123 --name p-test \
-    ghcr.io/jlay2026/partsmith:0.5.0
+    ghcr.io/jlay2026/partsmith:0.6.0
   PARTSMITH_URL=http://127.0.0.1:8123 pytest tests/integration/ -v
   docker stop p-test
   ```

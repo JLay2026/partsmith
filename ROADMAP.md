@@ -4,12 +4,14 @@ Strategic direction for [JLay2026/partsmith](https://github.com/JLay2026/partsmi
 For past releases see [`CHANGELOG.md`](CHANGELOG.md). For tactical work in
 flight see [the issues tracker](https://github.com/JLay2026/partsmith/issues).
 
-**Last updated:** 2026-12-17 (current to v0.5.0. From v0.4.1 to v0.4.5
+**Last updated:** 2026-12-28 (current to v0.6.0. From v0.4.1 to v0.4.5
 every release was a security rebuild or release-process hardening:
 0.4.1 Debian 13 base, 0.4.2 Debian updates at build, 0.4.3 Pillow 13,
 base by digest and signed releases, 0.4.4 Python 3.12, 0.4.5 apt and
 zlib fixes. v0.5.0 is the first since v0.4.0 to change server behavior:
 a Host allow-list, on by default, and stricter name and path checks.
+v0.6.0 took the number planned for the renderer: a hung build had stopped
+the whole server, and #57 was ready.
 Real usage
 Jun–Sep (rug_hanger, vise_hanger v2–v8, mms_mount v3–v6, sw2 rack
 tray/wing/bar) showed what hurts: bed fit, the Bambu 3MF handoff, and
@@ -23,8 +25,8 @@ pre-slice time/material/overhang analysis stays in backlog.)
 | Theme | State |
 |---|---|
 | Theme 1 — Author ergonomics | ✅ Complete (#1, #2, #3 shipped; #4 cookbook closed, not planned) |
-| Theme 2 — Output fidelity      | 🟡 Paused (cross-section v0.2.6 + fill/deltas v0.3.3 + drawings v0.3.4 shipped; #14 review renderer → v0.6.0) |
-| Theme 3 — Print workflow       | 🟡 Core shipped (bed-fit, assembly fit check, multi-part plate 3MF in v0.4.0); pre-slice analysis in backlog, Bambu Connect v0.7+ |
+| Theme 2 — Output fidelity      | 🟡 Paused (cross-section v0.2.6 + fill/deltas v0.3.3 + drawings v0.3.4 shipped; #14 review renderer → v0.7.0) |
+| Theme 3 — Print workflow       | 🟡 Core shipped (bed-fit, assembly fit check, multi-part plate 3MF in v0.4.0); pre-slice analysis in backlog, Bambu Connect v0.8+ |
 | Theme 4 — Validated quality | ✅ Complete (#5 integration suite v0.3.1+v0.3.2; #18 verifiable delivery v0.3.5; #20 opt-in preview v0.3.6; locked deps + REST parity tests v0.4.0; every render path in CI v0.4.3) |
 | Theme 5 — Distribution | ✅ Signed, SBOM-attested image on every tag (v0.4.3); standalone desktop install under discussion (#38) |
 
@@ -94,7 +96,7 @@ swap remains, and it's a "may decline" spike.
 | [#8](https://github.com/JLay2026/partsmith/issues/8) | Cross-sections — `partsmith_render_section(name, plane, at)` | See internal cavities, wall thickness, snap-fit clearances | M | ✅ Shipped v0.2.6 |
 | [#13](https://github.com/JLay2026/partsmith/issues/13) | Cross-section fill + topology-complexity deltas | Solid material reads at a glance; richer version diffs | S-M | ✅ Shipped v0.3.3 |
 | [#12](https://github.com/JLay2026/partsmith/issues/12) | Dimensioned 2D engineering drawings — `partsmith_render_drawing(name, view)` | Visual confirmation the bracket is 50 mm wide BEFORE printing | M | ✅ Shipped v0.3.4 |
-| [#14](https://github.com/JLay2026/partsmith/issues/14) | Review-grade renderer (re-scoped: diagnostics JSON + contact sheet + legibility; engine swap behind a gate) | Review a part inline without a slicer round-trip | M | ⬜ v0.6.0 — after Theme 3 |
+| [#14](https://github.com/JLay2026/partsmith/issues/14) | Review-grade renderer (re-scoped: diagnostics JSON + contact sheet + legibility; engine swap behind a gate) | Review a part inline without a slicer round-trip | M | ⬜ v0.7.0 — after Theme 3 |
 | — | Drawing feature callouts (hole Ø, c-to-c spacing) | Per-feature dims, not just overall W/H | M | ⬜ Deferred from v0.3.4 (needs reliable mesh circle detection; earn with real demand) |
 | — | Multi-color preview — indicate AMS slot per face/body | Once you're using all 4 AMS slots for a part | L | ⬜ No issue yet |
 
@@ -121,10 +123,10 @@ parts and exporting several bodies per plate are earned.
 | [#25](https://github.com/JLay2026/partsmith/issues/25) Assembly clearance / interference check between two models | Catch "the M3 hole misses the boss" before printing both parts | M | ✅ Shipped v0.4.0 |
 | [#26](https://github.com/JLay2026/partsmith/issues/26) 3MF with Bambu metadata — multiple bodies per plate, filament/AMS slot per body | One fewer click in Bambu Studio per part; whole assemblies on one plate | M | ✅ Shipped v0.4.0 — plain multi-part 3MF, arrange default + `as_modeled`; vendor settings and filament hints dropped |
 | Pre-slicing analysis — print time, material, overhang map, COM tipping risk | Catch "needs supports" before you slice | L | ⬜ Backlog — no demand observed |
-| Optional: Bambu Connect / MQTT integration | Skip Bambu Studio for repeat prints | XL (out-of-tree candidate) | ⬜ v0.7+ / out-of-tree |
+| Optional: Bambu Connect / MQTT integration | Skip Bambu Studio for repeat prints | XL (out-of-tree candidate) | ⬜ v0.8+ / out-of-tree |
 
 **Target release:** v0.4.0 (bed-fit + clearance check + plate 3MF,
-shipped); Bambu Connect deferred to v0.7+ or out-of-tree plugin.
+shipped); Bambu Connect deferred to v0.8+ or out-of-tree plugin.
 
 ---
 
@@ -216,10 +218,14 @@ v0.5.0  ✅ security — Host allow-list on by default (breaking for
           proxied deployments: set PARTSMITH_ALLOWED_HOSTS); model
           names validated for MCP as for REST; one contained path
           join; tracebacks trimmed to the caller's code
+v0.6.0  ✅ reliability — CAD work in a worker process with a time and a
+          memory limit; errors that say what to try; one mesh
+          precision in mm; builds kept as versions, with where each
+          came from (#57, first slice of #51)
 ---- you are here ----
-v0.6.0  — Theme 2 #14 review-grade renderer (diagnostics JSON, contact
+v0.7.0  — Theme 2 #14 review-grade renderer (diagnostics JSON, contact
           sheet, matplotlib legibility; PyVista gate intact)
-v0.7+   — Bambu Connect or whatever real workloads surface
+v0.8+   — Bambu Connect or whatever real workloads surface
 backlog — pre-slice time/material/overhang analysis; drawing feature
           callouts; hash-pinned CI tooling with pip-audit, zizmor and
           gitleaks; migrate to mcp 2.x SDK (FastMCP -> MCPServer,
