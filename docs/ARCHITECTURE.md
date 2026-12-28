@@ -43,7 +43,7 @@ stateful long-poll that hung strict clients.
 
 ## 2. Components
 
-About 4,500 lines of Python in fifteen modules under `src/`.
+About 4,800 lines of Python in sixteen modules under `src/`.
 
 | Module | Holds | Depends on |
 |---|---|---|
@@ -51,6 +51,7 @@ About 4,500 lines of Python in fifteen modules under `src/`.
 | `mcp_transport.py` | `build_mcp()`: the 21 `partsmith_*` tools, the file-response contract (section 5), the opt-in preview | `cad_host`, store |
 | `cad_host.py` | `CADHost`: the server's side of the CAD worker. Same methods as `CADEngine`, plus the time and memory limits, the model registry, and rebuilding models from source | standard library only |
 | `cad_worker.py` | The worker process: holds the `CADEngine` and runs every operation that touches a shape | engine; renderer and analysis modules on first use |
+| `troubleshooting.py` | What a failure means and what to try next, from the operation and the caller's line | standard library only |
 | `cad_engine.py` | `CADEngine`: code execution, the model registry, measure, export | build123d |
 | `design_store.py` | `DesignStore`: versioned source on disk, diff, the versioned-name warning | standard library only |
 | `renderer.py` | 3D, 2D, multiview, section and drawing renders to PNG | matplotlib (Agg), trimesh, numpy |
@@ -111,7 +112,7 @@ operation that touches a shape to `cad_worker.py` and waits for at most
 `PARTSMITH_OP_TIMEOUT_S`, or until the worker holds more than
 `PARTSMITH_WORKER_MEMORY_MB`. Past either limit it asks the worker for its
 stack, kills it, starts another, and returns an error naming the caller's line
-and the operation. The limit covers a whole request: waiting for earlier work,
+and the operation, with a `troubleshooting` block of ordered next steps. The limit covers a whole request: waiting for earlier work,
 rebuilding a model, and the operation itself.
 
 The server keeps each model's source and geometry summary. A model that was

@@ -33,11 +33,13 @@ import threading
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any, Callable, Optional
 
 from .cad_engine import MAX_MODELS
+from .troubleshooting import advise, advise_on_error
 
 log = logging.getLogger("partsmith.cad")
 
@@ -50,6 +52,11 @@ WORKER_MEMORY_MB = int(os.environ.get("PARTSMITH_WORKER_MEMORY_MB", "1536"))
 
 _POLL_S = 0.1
 _MIN_RUN_S = 0.5
+# Operations that turn a shape into triangles before anything else.
+_MESHES = {
+    "render_2d", "render_3d", "render_drawing", "render_multiview", "render_section",
+    "printability", "export", "export_plate",
+}
 BUSY = "earlier CAD work used up the time limit, so this request never ran. Send it again."
 _deadline: contextvars.ContextVar[Optional[float]] = contextvars.ContextVar(
     "partsmith_deadline", default=None
@@ -66,9 +73,9 @@ class CADStopped(Exception):
         "busy": "ServerBusy",
     }
 
-    def __init__(self, kind: str, message: str, where: Optional[dict] = None):
+    def __init__(self, kind: str, message: str, **details):
         self.kind = kind
-        self.where = where or {}
+        self.troubleshooting = advise(kind, **details)
         super().__init__(f"{self.TITLES[kind]}: {message}")
 
 
@@ -125,6 +132,8 @@ class CADHost:
         self._trace: Any = None
         self._ready = False
         self._loaded: set[str] = set()
+        self._stops = 0
+        self._last_stop: Optional[dict] = None
 
     # ── CADEngine's interface ───────────────────────────────
 
@@ -132,7 +141,12 @@ class CADHost:
         try:
             result, _ = self._submit("build", [], code, name, source=code)
         except CADStopped as e:
-            return {"success": False, "stdout": "", "error": str(e), "geometry": None}
+            return {
+                "success": False, "stdout": "", "error": str(e), "geometry": None,
+                "troubleshooting": e.troubleshooting,
+            }
+        if not result["success"]:
+            result["troubleshooting"] = advise_on_error(result["error"] or "", code)
         return result
 
     def get(self, name: Optional[str] = None) -> Optional[ModelRecord]:
@@ -168,6 +182,17 @@ class CADHost:
         # A list the engine will refuse is not worth loading models for.
         needed = names if len(set(names)) == len(names) <= 16 else []
         return self._submit("export_plate", needed, names, **kwargs)
+
+    def status(self) -> dict:
+        """The worker's state, for health checks. Never waits for a job."""
+        proc = self._proc  # read once: a job may replace it
+        if self._job.locked():
+            state = "busy"
+        elif proc is None or proc.poll() is not None:
+            state = "not started"  # the next job starts one
+        else:
+            state = "idle"
+        return {"state": state, "jobs_stopped": self._stops, "last_stop": self._last_stop}
 
     def stop(self) -> None:
         """Stop the worker. The next job starts a new one."""
@@ -262,6 +287,16 @@ class CADHost:
         code = self._kill()
         self._start()  # ready sooner for whoever is next
 
+        # An operation on a loaded shape has no line of the caller's code.
+        operation = where.get("operation") or ("mesh" if job[0] in _MESHES else job[0])
+        self._stops += 1
+        self._last_stop = {
+            "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "kind": kind, "operation": operation, "line": where.get("line"),
+        }
+        with self._registry:
+            named = job[2][1] if job[0] == "build" else None
+            kept = "kept" if named in self.models else "none" if named else None
         place = f" at line {where['line']}, in {where['operation']}" if where else f" ({doing})"
         if kind == "timeout":
             message = f"stopped after {ran:.0f} s{place}; the limit is {OP_TIMEOUT_S:g} s"
@@ -281,7 +316,14 @@ class CADHost:
             kind, doing, where.get("line"), where.get("operation"), ran, waited,
             hashlib.sha256(source.encode()).hexdigest() if source else None,
         )
-        raise CADStopped(kind, message, where)
+        limit = {
+            "timeout": {"limit_s": OP_TIMEOUT_S}, "memory": {"limit_mb": WORKER_MEMORY_MB},
+        }.get(kind)
+        raise CADStopped(
+            kind, message, operation=operation, line=where.get("line"),
+            source=where.get("source", ""), ran_s=ran, waited_s=waited, limit=limit,
+            previous_model=kept,
+        )
 
     # ── the worker process ──────────────────────────────────
 

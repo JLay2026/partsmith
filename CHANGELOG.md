@@ -6,6 +6,17 @@ this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
 
 ## [Unreleased]
 
+### Added
+- **Failures say what to try next.** A failed or stopped build returns a
+  `troubleshooting` block beside `error`: the kind of failure, the line and
+  its source, the operation, how long it ran, the likely cause, an ordered
+  `try` list, and whether the earlier model of that name is still loaded.
+  Stopped renders, exports and checks return it too, over REST and MCP.
+  Why: the caller is usually an agent, and its natural next step after a
+  bare timeout is to send the same code again.
+- `/health` and `partsmith_health` report the CAD worker: its state, how
+  many jobs were stopped since the server started, and the last one.
+
 ### Fixed
 - **A build that never returns no longer takes the server down.** All CAD
   work (builds, measuring, renders, exports, printability and fit checks)

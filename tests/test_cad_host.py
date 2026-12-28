@@ -84,6 +84,8 @@ def test_same_answers_as_the_engine(host):
         host.export("nope")
     bad = host.execute_code("x = 1\nresult = Box(1, nope, 3)", "box")
     assert bad["error"].startswith("NameError") and "line 2" in bad["error"]
+    assert bad["troubleshooting"]["kind"] == "error" and bad["troubleshooting"]["line"] == 2
+    assert "troubleshooting" not in host.execute_code("result = Box(1, 2, 3)", "box")
     assert host.execute_code("result = Box(1, 1, 1)", "../x")["error"].startswith("Invalid")
     assert host.execute_code("print('hi')", "none")["stdout"].startswith("hi\n")
     assert host.execute_code("exit(3)", "quit")["error"] == "SystemExit: 3"
@@ -97,6 +99,13 @@ def test_a_hang_is_stopped_and_names_the_line(host, monkeypatch, caplog):
     assert time.monotonic() - t < 4
     assert r["success"] is False and r["geometry"] is None
     assert r["error"].startswith("BuildTimeout: stopped after 2 s at line 3, in fillet")
+    help_ = r["troubleshooting"]
+    assert (help_["kind"], help_["line"], help_["operation"]) == ("timeout", 3, "fillet")
+    assert help_["source"] == "return fillet(part, 4)" and help_["limit_s"] == 2.0
+    assert help_["previous_model"] == "kept" and "radius" in help_["likely_cause"]
+    assert help_["try"][0].startswith("Do not send the same request")
+    status = host.status()
+    assert status["jobs_stopped"] == 1 and status["last_stop"]["operation"] == "fillet"
     assert "line=3 operation=fillet" in caplog.text
     assert "return fillet" not in caplog.text  # the log carries a hash, not the code
 
@@ -173,6 +182,8 @@ def test_waiting_counts_and_other_requests_are_not_blocked(host, monkeypatch):
     with pytest.raises(CADStopped) as e:
         host.export("box")
     assert e.value.kind == "busy"
+    assert e.value.troubleshooting["try"][0] == "Send the same request again."
+    assert host.status()["state"] == "busy"
     hang.join()
     assert first["error"].startswith("BuildTimeout")
 
@@ -193,6 +204,20 @@ def test_errors_keep_their_type(host):
         render_3d(host.get("box").shape, view="iso")  # no matplotlib behind the stand-in
     with pytest.raises(ValueError, match="Unsupported format"):
         host.export("box", "obj")
+
+
+def test_a_stopped_mesh_says_what_to_do_about_the_shape(host, monkeypatch, tmp_path):
+    stub = tmp_path / "stubs" / "build123d.py"
+    stub.write_text(stub.read_text() + "\n_export = export_stl\ndef export_stl(shape, path):\n"
+                    "    fillet(shape, 1) if shape.volume == 7 else _export(shape, path)\n")
+    host.stop()
+    host.execute_code("result = Box(7, 1, 1)", "heavy")
+    monkeypatch.setattr(cad_host, "OP_TIMEOUT_S", 2.0)
+    with pytest.raises(CADStopped) as e:
+        host.export("heavy")
+    help_ = e.value.troubleshooting
+    assert help_["operation"] == "mesh" and "line" not in help_
+    assert any("ruled=True" in step for step in help_["try"])
 
 
 def test_worker_that_cannot_start_says_so(tmp_path, monkeypatch):
@@ -223,7 +248,8 @@ def test_mcp_tools_leave_the_event_loop_free(host, tmp_path, monkeypatch):
             tg.start_soon(mcp.call_tool, "partsmith_create_model", {"code": HANG, "name": "h"})
             await anyio.sleep(0.5)
             t = time.monotonic()
-            await mcp.call_tool("partsmith_health", {})
+            health = await mcp.call_tool("partsmith_health", {})
+            assert '"busy"' in str(health)
             assert time.monotonic() - t < 0.3
 
     anyio.run(main)
