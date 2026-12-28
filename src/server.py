@@ -69,10 +69,16 @@ v0.4.0 (issue #26):
   models in one standard 3MF, laid out side by side (or as modeled).
   Also fixes `format="3mf"` exports, which silently wrote STL since v0.1.
 
-Unreleased:
+v0.5.0:
 - Host allow-list for the whole app (`src/host_check.py`,
   `PARTSMITH_ALLOWED_HOSTS`): REST and `/mcp` refuse a Host header that
   is not listed, which closes DNS rebinding against a loopback port.
+
+Unreleased:
+- CAD work runs in a worker process with a time and a memory limit
+  (`src/cad_host.py`, `src/cad_worker.py`). A job past either is stopped
+  and the server keeps answering: 504 for a time limit, 503 when earlier
+  work used it up, 500 for memory or a crash.
 """
 
 from __future__ import annotations
@@ -91,19 +97,21 @@ from pydantic import BaseModel, Field
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from . import __version__
-from .cad_engine import CADEngine
-from .design_store import DesignStore, versioned_name_warning
-from .fit_check import check_fit
-from .host_check import HostCheckMiddleware, parse_allowed_hosts
-from .mcp_transport import build_mcp
-from .printability import analyze as analyze_printability
-from .renderer import (
+from .cad_host import (
+    CADHost,
+    CADStopped,
+    analyze_printability,
+    budgeted,
+    check_fit,
     render_2d,
     render_3d,
     render_drawing,
     render_multiview,
     render_section,
 )
+from .design_store import DesignStore, versioned_name_warning
+from .host_check import HostCheckMiddleware, parse_allowed_hosts
+from .mcp_transport import build_mcp
 from .safe_paths import NAME_PATTERN, is_valid_name, safe_join
 
 WORKSPACE = Path(os.environ.get("PARTSMITH_WORKSPACE", "/workspace"))
@@ -175,7 +183,7 @@ class BodySizeLimitMiddleware(BaseHTTPMiddleware):
 
 # ── App initialization ──────────────────────────────────
 
-engine = CADEngine(workspace=WORKSPACE)
+engine = CADHost(workspace=WORKSPACE)
 store = DesignStore(workspace=WORKSPACE)
 _mcp_server = build_mcp(engine, WORKSPACE, store)
 
@@ -195,6 +203,7 @@ _mcp_asgi_app = _mcp_server.streamable_http_app()
 async def _lifespan(_app: FastAPI):
     async with _mcp_server.session_manager.run():
         yield
+    engine.stop()
 
 
 app = FastAPI(title="partsmith", version=__version__, lifespan=_lifespan)
@@ -202,6 +211,12 @@ app.add_middleware(BodySizeLimitMiddleware)
 # Added last, so it is outermost: a refused Host never reaches a route,
 # the body-size check, or the mounted MCP app.
 app.add_middleware(HostCheckMiddleware, allowed_hosts=ALLOWED_HOSTS)
+
+
+@app.exception_handler(CADStopped)
+async def _cad_stopped(_request: Request, exc: CADStopped):
+    status = {"timeout": 504, "busy": 503}.get(exc.kind, 500)
+    return JSONResponse(status_code=status, content={"detail": str(exc)})
 
 
 # ── Request schemas ─────────────────────────────────────
@@ -280,13 +295,14 @@ class SaveDesignRequest(BaseModel):
 # ── Health ───────────────────────────────────────────────
 
 @app.get("/health")
-def health():
+async def health():  # on the event loop: answers even if every thread is waiting
     return {"status": "ok", "version": __version__}
 
 
 # ── Model lifecycle ──────────────────────────────────
 
 @app.post("/model/create")
+@budgeted
 def create_model(req: CreateModelRequest):
     result = engine.execute_code(req.code, req.name)
     if result["success"] and result["geometry"]:
@@ -417,6 +433,7 @@ def render_drawing_endpoint(req: DrawingRequest):
 
 
 @app.post("/render/all")
+@budgeted
 def render_all_endpoint(req: RenderRequest):
     state = engine.get(req.name)
     if not state or not state.shape:
@@ -659,6 +676,7 @@ def delete_design(
 
 
 @app.post("/design/{name}/load")
+@budgeted
 def load_and_execute_design(
     name: str,
     version: Optional[int] = Query(None, ge=1),
