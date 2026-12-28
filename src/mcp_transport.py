@@ -44,6 +44,7 @@ from mcp.server.fastmcp import FastMCP
 from . import __version__
 from .cad_host import (
     CADHost,
+    CADStopped,
     analyze_printability,
     budgeted,
     check_fit,
@@ -149,7 +150,13 @@ def build_mcp(
         FastMCP calls plain functions on the event loop, where one that
         waits for the CAD worker would hold up every other request.
         """
-        limited = budgeted(fn)
+
+        @budgeted
+        def limited(**kwargs):
+            try:
+                return fn(**kwargs)
+            except CADStopped as e:
+                return {"error": str(e), "troubleshooting": e.troubleshooting}
 
         @functools.wraps(fn)
         async def run(**kwargs):
@@ -189,11 +196,16 @@ def build_mcp(
 
     @mcp.tool()
     def partsmith_health() -> dict:
-        """Liveness check. Returns server status, version, and transport."""
+        """Liveness check. Returns server status, version, and transport.
+
+        ``worker`` is the CAD process: ``state`` (idle, busy, or not started),
+        ``jobs_stopped`` since the server started, and ``last_stop``.
+        """
         return {
             "status": "ok",
             "version": __version__,
             "transport": "mcp/streamable-http",
+            "worker": engine.status(),
         }
 
     @tool
@@ -216,6 +228,12 @@ def build_mcp(
         "bracket_v2") and keep re-using it as you iterate. The design
         store versions automatically; encoding a version in the name
         defeats that and breaks partsmith_diff_designs.
+
+        On failure, ``success`` is false and ``troubleshooting`` gives the
+        line, the operation, the likely cause and what to ``try``, in order.
+        Follow it before sending code again: a build that was stopped at the
+        time or memory limit will stop again unchanged. Any earlier good
+        model of the same name is still loaded.
 
         Args:
             code: build123d source. Assign the final shape to ``result``.
@@ -644,6 +662,8 @@ def build_mcp(
             },
             "metadata": metadata.to_dict(),
         }
+        if "troubleshooting" in execution_result:
+            out["execution"]["troubleshooting"] = execution_result["troubleshooting"]
         warning = versioned_name_warning(store, name)
         if warning:
             out["warning"] = warning

@@ -209,7 +209,7 @@ designs/bracket/
 
 | Endpoint | Method | Purpose | Since |
 |---|---|---|---|
-| `/health` | GET | `{"status":"ok","version":"X"}` | v0.1 |
+| `/health` | GET | `{"status":"ok","version":"X","worker":{…}}`; `worker` is the CAD process: state, jobs stopped, last stop | v0.1 (`worker` unreleased) |
 | `/model/create` | POST | Execute build123d code, store as named model, return geometry + base64 preview | v0.1 |
 | `/model/modify` | POST | Re-execute for an existing name | v0.1 |
 | `/model/list` | GET | List loaded models | v0.1 |
@@ -300,7 +300,9 @@ with the same auth headers.
   answering. REST returns 504 for the time limit, 503 if earlier work
   used it up, and 500 for memory or a crash; a stopped build comes back
   as `success: false`, like any failed build. Your other models are
-  rebuilt from source when next used.
+  rebuilt from source when next used. Failures carry a
+  `troubleshooting` block with the likely cause and what to `try`, in
+  order.
 - **Cross-protocol state is shared** — REST and MCP use the same
   CAD worker.
 - **Single uvicorn worker** — CAD work runs one job at a time, and the

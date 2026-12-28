@@ -79,6 +79,8 @@ Unreleased:
   (`src/cad_host.py`, `src/cad_worker.py`). A job past either is stopped
   and the server keeps answering: 504 for a time limit, 503 when earlier
   work used it up, 500 for memory or a crash.
+- Failures carry a `troubleshooting` block (`src/troubleshooting.py`), and
+  /health reports the worker's state.
 """
 
 from __future__ import annotations
@@ -216,7 +218,10 @@ app.add_middleware(HostCheckMiddleware, allowed_hosts=ALLOWED_HOSTS)
 @app.exception_handler(CADStopped)
 async def _cad_stopped(_request: Request, exc: CADStopped):
     status = {"timeout": 504, "busy": 503}.get(exc.kind, 500)
-    return JSONResponse(status_code=status, content={"detail": str(exc)})
+    return JSONResponse(
+        status_code=status,
+        content={"detail": str(exc), "troubleshooting": exc.troubleshooting},
+    )
 
 
 # ── Request schemas ─────────────────────────────────────
@@ -296,7 +301,7 @@ class SaveDesignRequest(BaseModel):
 
 @app.get("/health")
 async def health():  # on the event loop: answers even if every thread is waiting
-    return {"status": "ok", "version": __version__}
+    return {"status": "ok", "version": __version__, "worker": engine.status()}
 
 
 # ── Model lifecycle ──────────────────────────────────
@@ -592,6 +597,8 @@ def save_design(req: SaveDesignRequest):
         },
         "metadata": metadata.to_dict(),
     }
+    if "troubleshooting" in execution_result:
+        out["execution"]["troubleshooting"] = execution_result["troubleshooting"]
     # v0.4.0: same versioned-name warning as the MCP tool (parity).
     warning = versioned_name_warning(store, req.name)
     if warning:

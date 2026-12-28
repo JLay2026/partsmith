@@ -74,7 +74,13 @@ def _stopped_while_the_server_answers(url, code):
     assert checks > 5
     assert out["success"] is False
     assert out["took"] < 55  # under the 60 s most gateways allow
+    help_ = out["troubleshooting"]
+    assert help_["line"] == 4 and help_["previous_model"] == "kept" and help_["try"], help_
     _still_there(url, "ci-kept")
+    # REST and MCP health tell the same story.
+    worker = requests.get(f"{url}/health", timeout=5).json()["worker"]
+    assert worker["jobs_stopped"] >= 1 and worker["last_stop"]["line"] == 4, worker
+    assert _call(url, "partsmith_health")["worker"] == worker
     return out["error"]
 
 
@@ -125,3 +131,16 @@ def test_rest_reports_a_stopped_job_as_an_error_status(partsmith_url):
     })
     r = requests.post(f"{partsmith_url}/render/3d", timeout=60, json={"name": "ci-once"})
     assert r.status_code == 500 and r.json()["detail"].startswith("WorkerCrashed"), r.text[:300]
+    assert r.json()["troubleshooting"]["kind"] == "crashed"
+    # The same failure over MCP.
+    m = _call(partsmith_url, "partsmith_render_3d", name="ci-once")
+    assert m["error"].startswith("WorkerCrashed"), m
+    assert m["troubleshooting"]["kind"] == "crashed"
+
+
+def test_a_failed_fillet_gets_advice(partsmith_url):
+    r = _call(partsmith_url, "partsmith_create_model", name="ci-fillet", code=(
+        "part = Box(10, 10, 10)\nresult = fillet(part.edges(), 9)"
+    ))
+    assert r["success"] is False and r["troubleshooting"]["line"] == 2, r
+    assert "radius" in r["troubleshooting"]["likely_cause"]
