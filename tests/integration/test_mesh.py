@@ -59,6 +59,8 @@ def _worst_gap(triangles):
     """How far the outline of a cylinder's mesh falls inside the true circle."""
     worst = 0.0
     for tri in triangles:
+        if max(p[2] for p in tri) - min(p[2] for p in tri) < 1:
+            continue  # an end cap: its edges cross the circle
         for a, b in zip(tri, tri[1:] + tri[:1]):
             on_wall = all(abs(math.hypot(p[0], p[1]) - RADIUS) < 0.01 for p in (a, b))
             if on_wall and abs(a[2] - b[2]) < 1e-6:  # along the rim
@@ -74,7 +76,7 @@ def test_stl_and_3mf_keep_to_the_tolerance(partsmith_url):
     tmf = list(_3mf_triangles(_export(partsmith_url, "ci-disc", "3mf")))
     assert len(stl) == len(tmf) > 100
     for triangles in (stl, tmf):
-        # Close to the limit, and never past it.
+        # Within the limit, and not far finer than asked for.
         assert TOLERANCE / 4 < _worst_gap(triangles) <= TOLERANCE * 1.01
 
 

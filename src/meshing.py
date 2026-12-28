@@ -6,9 +6,8 @@ STL and 3MF. What is checked is then what is printed.
 
 build123d meshes with a tolerance relative to each edge's length. Short
 edges get a very small one, so a part with many of them (a smooth loft
-through spline sections, say) can take minutes and all the memory there is,
-while a large circle is coarser than one would expect. Here the tolerance is
-a distance in mm, whatever the size of the edge.
+through spline sections, say) can take minutes and all the memory there is.
+Here the tolerance is a distance in mm, whatever the size of the edge.
 """
 
 from __future__ import annotations
@@ -24,7 +23,7 @@ TOLERANCE_MM = float(os.environ.get("PARTSMITH_MESH_TOLERANCE_MM", "0.1"))
 if not 0.001 <= TOLERANCE_MM <= 5:
     raise ValueError(f"PARTSMITH_MESH_TOLERANCE_MM must be 0.001 to 5, got {TOLERANCE_MM}")
 # Largest turn between neighbouring triangles, in radians. It keeps small
-# curves round: below about 9 mm radius it asks for more than 0.1 mm does.
+# curves round, where the tolerance alone would allow a few flat sides.
 ANGLE_RAD = 0.3
 
 
