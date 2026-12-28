@@ -24,7 +24,7 @@ if not 0.001 <= TOLERANCE_MM <= 5:
     raise ValueError(f"PARTSMITH_MESH_TOLERANCE_MM must be 0.001 to 5, got {TOLERANCE_MM}")
 # Largest turn between neighbouring triangles, in radians. It keeps small
 # curves round, where the tolerance alone would allow a few flat sides.
-ANGLE_RAD = 0.3
+ANGLE_RAD = 0.2
 
 
 def write_stl(shape: Any, path: Path) -> None:
