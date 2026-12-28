@@ -204,6 +204,14 @@ designs/bracket/
 - `diff_designs(name, v1, v2)` returns a unified source diff plus
   volume / surface-area / bounding-box deltas — "is v3 actually better
   than v2 in the ways I care about?" answered at a glance.
+- **Keep every build** (unreleased, opt-in): with `PARTSMITH_AUTOSAVE=1`,
+  or `save=true` on one call, each successful `create_model` /
+  `modify_model` of a named model becomes the next version of that design,
+  with a one-line `message`. A build identical to the latest version saves
+  nothing, and the scratch name `default` is never saved.
+- **Where a version came from** (unreleased): `history=true` on
+  `partsmith_list_versions` or `GET /design/{name}/versions` gives each
+  version's `message`, `via` (`mcp` / `rest`) and `parent`.
 
 ## REST tool surface
 
@@ -230,7 +238,7 @@ designs/bracket/
 | `/design/{name}` | GET | Load source + metadata (`?version=N`) | v0.2.4 |
 | `/design/{name}` | DELETE | Delete a version, or all (`?version=N`) | v0.2.4 |
 | `/design/{name}/load` | POST | Load + execute a design as a model (`?version=N`) | v0.2.4 |
-| `/design/{name}/versions` | GET | List version numbers | v0.2.7 |
+| `/design/{name}/versions` | GET | List version numbers; `?history=true` adds each version's `message`, `via`, `parent` and geometry | v0.2.7 (history unreleased) |
 | `/design/{name}/diff` | GET | Diff two versions (`?v1=&v2=`) | v0.2.7 |
 
 ## MCP tools
@@ -258,7 +266,7 @@ All prefixed `partsmith_` to avoid collisions in multi-server setups.
 | `partsmith_get_design` | Read a saved design's source (no execution) | v0.4.0 |
 | `partsmith_list_designs` | List saved designs | v0.2.4 |
 | `partsmith_delete_design` | Delete a design / version | v0.2.4 |
-| `partsmith_list_versions` | List a design's versions | v0.2.7 |
+| `partsmith_list_versions` | List a design's versions; `history=true` adds where each came from | v0.2.7 (history unreleased) |
 | `partsmith_diff_designs` | Diff two versions (source + geometry deltas) | v0.2.7 |
 
 ### File handoff: inline vs URL
@@ -289,6 +297,8 @@ with the same auth headers.
 | `PARTSMITH_MESH_TOLERANCE_MM` | `0.1` | Furthest a triangle may lie from the true surface, in renders, checks, STL and 3MF (unreleased). Smaller is finer, slower and larger. STEP exports are exact and unaffected. |
 | `PARTSMITH_OP_TIMEOUT_S` | `45` | Seconds one request may spend on CAD work, waiting included (unreleased). Keep it below your gateway's or client's own timeout, often 60 s. |
 | `PARTSMITH_WORKER_MEMORY_MB` | `1536` | MiB the CAD worker may hold before its job is stopped (unreleased). Keep it a few hundred below the container's memory limit; `0` turns the check off. |
+| `PARTSMITH_DESIGNS_DIR` | `{workspace}/designs` | Where saved designs live (unreleased). Mount it writable by uid 1000. |
+| `PARTSMITH_AUTOSAVE` | `0` | `1`: keep every successful named build as the next version (unreleased). Per-call `save` overrides it. |
 
 ## Operational notes
 

@@ -14,6 +14,8 @@ import pytest
 
 from src import cad_host
 from src.cad_host import CADHost, CADStopped, budgeted, render_3d
+from src.design_store import DesignStore
+from src.versions import Versions
 
 BUILD123D = '''
 import ctypes
@@ -133,6 +135,16 @@ def test_a_hang_is_stopped_and_names_the_line(host, monkeypatch, caplog):
     assert _stl(host) == "solid 6.0"
 
 
+def test_a_stopped_build_is_not_kept_as_a_version(host, tmp_path, monkeypatch):
+    versions = Versions(host, DesignStore(tmp_path / "ws"))
+    assert versions.run("result = Box(1, 2, 3)", "box", save=True)["version"] == 1
+    monkeypatch.setattr(cad_host, "OP_TIMEOUT_S", 2.0)
+    r = versions.run(HANG, "box", save=True)
+    assert r["troubleshooting"]["kind"] == "timeout" and "version" not in r
+    assert "build failed" in r["version_note"]
+    assert versions.store.list_versions("box") == [1]
+
+
 def test_an_endless_python_loop_is_stopped(host, monkeypatch):
     monkeypatch.setattr(cad_host, "OP_TIMEOUT_S", 2.0)
     r = host.execute_code("x = 0\nwhile True:\n    x += 1", "loop")
@@ -246,17 +258,18 @@ def test_mcp_tools_leave_the_event_loop_free(host, tmp_path, monkeypatch):
     pytest.importorskip("mcp.server.fastmcp", exc_type=ImportError)
     import anyio
 
-    from src.design_store import DesignStore
     from src.mcp_transport import build_mcp
 
     monkeypatch.setattr(cad_host, "OP_TIMEOUT_S", 2.0)
-    mcp = build_mcp(host, tmp_path, DesignStore(tmp_path))
+    store = DesignStore(tmp_path)
+    mcp = build_mcp(host, tmp_path, store, Versions(host, store))
 
     async def main():
         tools = {t.name: t for t in await mcp.list_tools()}
         assert len(tools) == 21
         create = tools["partsmith_create_model"]
-        assert set(create.inputSchema["properties"]) == {"code", "name", "include_preview"}
+        assert set(create.inputSchema["properties"]) == {
+            "code", "name", "include_preview", "message", "save"}
         assert create.description.startswith("Execute build123d Python code")
         async with anyio.create_task_group() as tg:
             tg.start_soon(mcp.call_tool, "partsmith_create_model", {"code": HANG, "name": "h"})

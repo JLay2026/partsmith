@@ -7,6 +7,22 @@ this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
 ## [Unreleased]
 
 ### Added
+- **Every build can be a version** (#51). With `PARTSMITH_AUTOSAVE=1`, or
+  `save=true` on one call, `create_model` / `modify_model` keep each
+  successful build of a named model as the next version of that design. A
+  build identical to the latest version saves nothing; the scratch name
+  `default` is never saved. Off by default. Why: saving is a separate
+  `save_design` step, so iterations an agent didn't save can't be stepped
+  back through or diffed, and `vise_hanger_v2`…`_v8` is what happened
+  instead.
+- **Versions say where they came from** (#51): `message` (one line on what
+  changed), `via` (`mcp` / `rest`) and `parent`, in the sidecar. Pass
+  `history=true` to `partsmith_list_versions` or
+  `GET /design/{name}/versions` to get them for every version; without it
+  the answer is as before. `save_design` takes `message` too. Older
+  sidecars load unchanged.
+- `PARTSMITH_DESIGNS_DIR` moves the design store off the workspace, e.g.
+  onto a backed-up folder. Default unchanged.
 - **Failures say what to try next.** A failed or stopped build returns a
   `troubleshooting` block beside `error`: the kind of failure, the line and
   its source, the operation, how long it ran, the likely cause, an ordered
@@ -35,6 +51,9 @@ this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
   attributes on its object: build123d writes one from the label and
   `write_3mf` added another. A repeated attribute is invalid XML, which
   slicers can reject. The writer now keeps one, the model's name.
+- Two saves of one design at the same moment could pick the same version
+  number, and the second overwrote the first. `DesignStore` now saves and
+  deletes one at a time, whoever calls it.
 
 ### Changed
 - **Meshes use a tolerance in mm, the same for renders, printability, STL
