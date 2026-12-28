@@ -3,8 +3,8 @@
 """Integration: CAD work that hangs, crashes or eats memory is stopped,
 and the server answers throughout.
 
-Real OpenCascade calls against a real container, at its default limits, so
-the first test takes the whole 45 s.
+Against a real container at its default limits, so the first test takes the
+whole 45 s and the second nearly as long.
 """
 
 import threading
@@ -14,8 +14,18 @@ import requests
 
 from .test_mcp_tools import _MCP_HEADERS, _tool_result_dict
 
-# Minutes of native boolean work that holds the interpreter lock.
-HANG = """balls = [Pos((i * 37) % 60 * 0.7, (i * 53) % 60 * 0.7, (i * 17) % 40 * 0.5) * Sphere(6)
+# Native code that holds the interpreter lock, never returns and needs no
+# memory: only the time limit can stop it.
+HANG = """import ctypes
+def hang():
+    while True:
+        ctypes.PyDLL(None).sleep(60)
+result = hang()
+"""
+
+# Minutes of OpenCascade work that also holds the lock. Its memory grows, so
+# which limit stops it depends on the machine.
+FUSE = """balls = [Pos((i * 37) % 60 * 0.7, (i * 53) % 60 * 0.7, (i * 17) % 40 * 0.5) * Sphere(6)
          for i in range(500)]
 def join():
     return balls[0].fuse(*balls[1:])
@@ -43,29 +53,40 @@ def _still_there(url, name):
     assert r["volume_mm3"] == 6000.0, r
 
 
-def test_a_hang_is_stopped_while_the_server_answers(partsmith_url):
-    url = partsmith_url
+def _stopped_while_the_server_answers(url, code):
+    """Send ``code`` as a new version of a good model; return the failure."""
     _keep(url, "ci-kept")
     out = {}
 
     def build():
         t = time.monotonic()
-        out.update(_call(url, "partsmith_modify_model", timeout=90, name="ci-kept", code=HANG))
+        out.update(_call(url, "partsmith_modify_model", timeout=90, name="ci-kept", code=code))
         out["took"] = time.monotonic() - t
 
-    hang = threading.Thread(target=build)
-    hang.start()
+    job = threading.Thread(target=build)
+    job.start()
     checks = 0
-    while hang.is_alive():
+    while job.is_alive():
         assert requests.get(f"{url}/health", timeout=2).status_code == 200
         assert _call(url, "partsmith_health", timeout=2)["status"] == "ok"
         checks += 1
         time.sleep(1)
-    assert checks > 20
+    assert checks > 5
     assert out["success"] is False
-    assert out["error"].startswith("BuildTimeout") and "at line 4, in fuse" in out["error"], out
     assert out["took"] < 55  # under the 60 s most gateways allow
     _still_there(url, "ci-kept")
+    return out["error"]
+
+
+def test_the_time_limit_stops_a_hang(partsmith_url):
+    error = _stopped_while_the_server_answers(partsmith_url, HANG)
+    assert error.startswith("BuildTimeout") and "at line 4, in hang" in error, error
+
+
+def test_a_real_cad_call_is_stopped_and_named(partsmith_url):
+    error = _stopped_while_the_server_answers(partsmith_url, FUSE)
+    assert error.startswith(("BuildTimeout", "BuildOutOfMemory")), error
+    assert "at line 4, in fuse" in error, error
 
 
 def test_a_crash_is_reported_and_recovered(partsmith_url):
