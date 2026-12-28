@@ -22,10 +22,57 @@ this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
   sidecars load unchanged.
 - `PARTSMITH_DESIGNS_DIR` moves the design store off the workspace, e.g.
   onto a backed-up folder. Default unchanged.
+- **Failures say what to try next.** A failed or stopped build returns a
+  `troubleshooting` block beside `error`: the kind of failure, the line and
+  its source, the operation, how long it ran, the likely cause, an ordered
+  `try` list, and whether the earlier model of that name is still loaded.
+  Stopped renders, exports and checks return it too, over REST and MCP.
+  Why: the caller is usually an agent, and its natural next step after a
+  bare timeout is to send the same code again.
+- `/health` and `partsmith_health` report the CAD worker: its state, how
+  many jobs were stopped since the server started, and the last one.
 
 ### Fixed
+- **A build that never returns no longer takes the server down.** All CAD
+  work (builds, measuring, renders, exports, printability and fit checks)
+  now runs in a worker process with a time limit
+  (`PARTSMITH_OP_TIMEOUT_S`, default 45 s) and a memory limit
+  (`PARTSMITH_WORKER_MEMORY_MB`, default 1536 MiB). Past either, the
+  worker is stopped and replaced, the caller gets an error naming the line
+  and the operation it was on, and the server answers throughout. Models
+  the worker held are rebuilt from source when next used. Why: on
+  2026-12-28 a `fillet` that never returned blocked every request until
+  the container was restarted, and meshing a smooth loft used up the
+  container's memory and killed the server.
+- `exit()` in submitted code fails that build, instead of raising past the
+  engine into the server.
+- A 3MF of a labelled shape (`shape.label = "lid"`) had two `name`
+  attributes on its object: build123d writes one from the label and
+  `write_3mf` added another. A repeated attribute is invalid XML, which
+  slicers can reject. The writer now keeps one, the model's name.
 - Two saves of one design at the same moment could pick the same version
   number, and the second overwrote the first. Saves now take turns.
+
+### Changed
+- **Meshes use a tolerance in mm, the same for renders, printability, STL
+  and 3MF.** No triangle lies further than `PARTSMITH_MESH_TOLERANCE_MM`
+  (default 0.1) from the true surface. build123d's default is relative to
+  each edge's length, so a part with many short edges got an extremely fine
+  mesh: a smooth loft of 56 faces took 91 s, 1.8 GB and 1.8 million
+  triangles, and its printability check ran out of memory. **Printed curves
+  change slightly:** small ones (under about 80 mm radius) are coarser than
+  before, larger ones finer. Set a smaller tolerance for tight fits. STEP
+  is exact and unaffected.
+- REST answers 504 when CAD work passes the time limit, 503 when earlier
+  work had used it up, and 500 when it ran out of memory or crashed.
+  `POST /model/create`, `/model/modify` and `/design/save` still answer
+  200 with the failure in the body, as for any failed build.
+- A build that needs more than 45 s, or more than 1536 MiB, now fails
+  where it used to finish. Raise the two settings if you have such parts
+  and your client waits long enough.
+- MCP tools run in threads rather than on the event loop, so
+  `partsmith_health` and the listing tools answer during a long build.
+  CAD jobs still run one at a time.
 
 ## [0.5.0] — 2026-12-17
 

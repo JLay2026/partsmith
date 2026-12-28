@@ -7,14 +7,12 @@ v0.4.0: build-volume fit check (``bed_fit``), see ``src/bed_fit.py``.
 
 from __future__ import annotations
 
-import os
-import tempfile
 from typing import Any, Optional, Sequence
 
 import numpy as np
-import trimesh
 
 from .bed_fit import check_bed_fit
+from .meshing import to_trimesh
 
 
 def analyze(
@@ -37,23 +35,9 @@ def analyze(
     env / X1C default for the build-volume fit check. A part that fits
     in no 90-degree orientation is reported as an issue.
     """
-    from build123d import export_stl
-
     issues: list[str] = []
 
-    fd, tmp_path = tempfile.mkstemp(suffix=".stl")
-    os.close(fd)
-    try:
-        export_stl(shape, tmp_path)
-        mesh = trimesh.load(tmp_path, force="mesh")
-    finally:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-
-    if isinstance(mesh, trimesh.Scene):
-        mesh = trimesh.util.concatenate(mesh.dump())
+    mesh = to_trimesh(shape)
 
     bb = mesh.bounds
     dims = (bb[1] - bb[0]).tolist()

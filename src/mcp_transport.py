@@ -31,25 +31,30 @@ v0.4.0: build-volume fit in analyze_printability (bed_fit); save_design
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 import os
+import threading
 from pathlib import Path
 from typing import Optional, Union
 
+import anyio
 from mcp.server.fastmcp import FastMCP
 
 from . import __version__
-from .cad_engine import CADEngine
-from .design_store import DesignStore, versioned_name_warning
-from .fit_check import check_fit
-from .printability import analyze as analyze_printability
-from .renderer import (
+from .cad_host import (
+    CADHost,
+    CADStopped,
+    analyze_printability,
+    budgeted,
+    check_fit,
     render_2d,
     render_3d,
     render_drawing,
     render_multiview,
     render_section,
 )
+from .design_store import DesignStore, versioned_name_warning
 from .versions import Versions
 
 INLINE_MAX_BYTES = int(
@@ -131,13 +136,35 @@ def _file_response(data: bytes, filename: str, content_type: str) -> dict:
 
 
 def build_mcp(
-    engine: CADEngine,
+    engine: CADHost,
     workspace_dir: Path,
     store: DesignStore,
     versions: Versions,
 ) -> FastMCP:
     """Build a FastMCP server exposing partsmith tools."""
     mcp = FastMCP("partsmith")
+    # Tools run in threads: two saves must not pick the same version number.
+    store_lock = threading.Lock()
+
+    def tool(fn):
+        """Register a tool that runs in a thread, under one time limit.
+
+        FastMCP calls plain functions on the event loop, where one that
+        waits for the CAD worker would hold up every other request.
+        """
+
+        @budgeted
+        def limited(**kwargs):
+            try:
+                return fn(**kwargs)
+            except CADStopped as e:
+                return {"error": str(e), "troubleshooting": e.troubleshooting}
+
+        @functools.wraps(fn)
+        async def run(**kwargs):
+            return await anyio.to_thread.run_sync(functools.partial(limited, **kwargs))
+
+        return mcp.tool()(run)
 
     def _do_create(
         code: str,
@@ -177,14 +204,19 @@ def build_mcp(
 
     @mcp.tool()
     def partsmith_health() -> dict:
-        """Liveness check. Returns server status, version, and transport."""
+        """Liveness check. Returns server status, version, and transport.
+
+        ``worker`` is the CAD process: ``state`` (idle, busy, or not started),
+        ``jobs_stopped`` since the server started, and ``last_stop``.
+        """
         return {
             "status": "ok",
             "version": __version__,
             "transport": "mcp/streamable-http",
+            "worker": engine.status(),
         }
 
-    @mcp.tool()
+    @tool
     def partsmith_create_model(
         code: str,
         name: str = "default",
@@ -214,6 +246,12 @@ def build_mcp(
         store versions automatically; encoding a version in the name
         defeats that and breaks partsmith_diff_designs.
 
+        On failure, ``success`` is false and ``troubleshooting`` gives the
+        line, the operation, the likely cause and what to ``try``, in order.
+        Follow it before sending code again: a build that was stopped at the
+        time or memory limit will stop again unchanged. Any earlier good
+        model of the same name is still loaded.
+
         Args:
             code: build123d source. Assign the final shape to ``result``.
             name: Model identifier (default "default").
@@ -229,7 +267,7 @@ def build_mcp(
             code, name, include_preview=include_preview, message=message, save=save,
         )
 
-    @mcp.tool()
+    @tool
     def partsmith_modify_model(
         code: str,
         name: str = "default",
@@ -248,17 +286,17 @@ def build_mcp(
             code, name, include_preview=include_preview, message=message, save=save,
         )
 
-    @mcp.tool()
+    @tool
     def partsmith_list_models() -> dict:
         """List all currently-loaded models with summary geometry."""
         return {"models": engine.list_all()}
 
-    @mcp.tool()
+    @tool
     def partsmith_measure_model(name: str = "default") -> dict:
         """Return bounding box, volume, surface area, and topology counts."""
         return engine.measure(name)
 
-    @mcp.tool()
+    @tool
     def partsmith_render_3d(name: str = "default", view: str = "iso") -> dict:
         """Render a 3D shaded view of a loaded model.
 
@@ -273,7 +311,7 @@ def build_mcp(
         png = render_3d(state.shape, view=view)
         return _file_response(png, f"{name}_3d_{view}.png", "image/png")
 
-    @mcp.tool()
+    @tool
     def partsmith_render_2d(
         name: str = "default",
         view: str = "front",
@@ -286,7 +324,7 @@ def build_mcp(
         png = render_2d(state.shape, view=view, with_dimensions=with_dimensions)
         return _file_response(png, f"{name}_2d_{view}.png", "image/png")
 
-    @mcp.tool()
+    @tool
     def partsmith_render_multiview(name: str = "default") -> dict:
         """Render a 2x2 composite -- front + right + top + iso shaded."""
         state, err = _need_shape(name)
@@ -295,7 +333,7 @@ def build_mcp(
         png = render_multiview(state.shape)
         return _file_response(png, f"{name}_multiview.png", "image/png")
 
-    @mcp.tool()
+    @tool
     def partsmith_render_section(
         name: str = "default",
         plane: str = "YZ",
@@ -328,7 +366,7 @@ def build_mcp(
             png, f"{name}_section_{plane}_{at_label}.png", "image/png",
         )
 
-    @mcp.tool()
+    @tool
     def partsmith_render_drawing(
         name: str = "default",
         view: str = "front",
@@ -359,7 +397,7 @@ def build_mcp(
         )
         return _file_response(png, f"{name}_drawing_{view}.png", "image/png")
 
-    @mcp.tool()
+    @tool
     def partsmith_export(name: str = "default", format: str = "stl") -> dict:
         """Export a loaded model to STL, STEP, or 3MF.
 
@@ -403,7 +441,7 @@ def build_mcp(
         }[format]
         return _file_response(data, path.name, content_type)
 
-    @mcp.tool()
+    @tool
     def partsmith_export_plate(
         names: list[str],
         layout: str = "arrange",
@@ -467,7 +505,7 @@ def build_mcp(
         out["plate"] = info
         return out
 
-    @mcp.tool()
+    @tool
     def partsmith_analyze_printability(
         name: str = "default",
         min_wall_thickness_mm: float = 0.8,
@@ -506,7 +544,7 @@ def build_mcp(
             bed_mm=bed_mm,
         )
 
-    @mcp.tool()
+    @tool
     def partsmith_check_fit(
         name_a: str,
         name_b: str,
@@ -554,7 +592,7 @@ def build_mcp(
 
     # -- v0.2.4 + v0.2.7: design store tools ----------------
 
-    @mcp.tool()
+    @tool
     def partsmith_get_design(
         name: str,
         version: Optional[int] = None,
@@ -580,7 +618,7 @@ def build_mcp(
             return {"error": f"Invalid name or version: {e}"}
         return {"code": code, "metadata": metadata.to_dict()}
 
-    @mcp.tool()
+    @tool
     def partsmith_save_design(
         name: str,
         code: str,
@@ -629,10 +667,11 @@ def build_mcp(
             geometry = execution_result["geometry"]
 
         try:
-            metadata = versions.save(
-                name, code, description=description, geometry=geometry,
-                version=version, message=message, via="mcp",
-            )
+            with store_lock:
+                metadata = versions.save(
+                    name, code, description=description, geometry=geometry,
+                    version=version, message=message, via="mcp",
+                )
         except ValueError as e:
             return {"error": f"Invalid name or version: {e}"}
         except OSError as e:
@@ -652,12 +691,14 @@ def build_mcp(
             },
             "metadata": metadata.to_dict(),
         }
+        if "troubleshooting" in execution_result:
+            out["execution"]["troubleshooting"] = execution_result["troubleshooting"]
         warning = versioned_name_warning(store, name)
         if warning:
             out["warning"] = warning
         return out
 
-    @mcp.tool()
+    @tool
     def partsmith_load_design(
         name: str,
         version: Optional[int] = None,
@@ -691,7 +732,7 @@ def build_mcp(
         result["design_metadata"] = metadata.to_dict()
         return result
 
-    @mcp.tool()
+    @tool
     def partsmith_list_designs() -> dict:
         """List all saved designs (latest version of each).
 
@@ -700,7 +741,7 @@ def build_mcp(
         """
         return {"designs": [m.to_dict() for m in store.list_all()]}
 
-    @mcp.tool()
+    @tool
     def partsmith_list_versions(name: str) -> dict:
         """v0.2.7: list version numbers for a saved design.
 
@@ -719,7 +760,7 @@ def build_mcp(
             return {"error": f"Invalid name: {e}"}
         return {"name": name, "versions": numbers, "history": versions.history(name)}
 
-    @mcp.tool()
+    @tool
     def partsmith_diff_designs(
         name: str,
         v1: int,
@@ -753,7 +794,7 @@ def build_mcp(
         except ValueError as e:
             return {"error": str(e)}
 
-    @mcp.tool()
+    @tool
     def partsmith_delete_design(
         name: str,
         version: Optional[int] = None,
@@ -780,7 +821,8 @@ def build_mcp(
             version: echoed back (None means all).
         """
         try:
-            deleted = store.delete(name, version=version)
+            with store_lock:
+                deleted = store.delete(name, version=version)
         except ValueError as e:
             return {"error": f"Invalid name or version: {e}"}
         except OSError as e:

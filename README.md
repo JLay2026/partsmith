@@ -45,7 +45,7 @@ the other.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.svg">
-  <img alt="Request path: MCP and REST clients reach partsmith only through a perimeter, a reverse proxy or MCP gateway, which authenticates; inside one container and one process, the /mcp/ endpoint and the REST routes call the same CADEngine, which holds models in memory, and the same DesignStore, which keeps versioned source on disk; the engine hands shapes to the renderer, printability, bed_fit, fit_check and plate_export modules; renders are cached in /renders, and exports and designs live in /workspace." src="docs/architecture.svg">
+  <img alt="Request path: MCP and REST clients reach partsmith only through a perimeter, a reverse proxy or MCP gateway, which authenticates; inside one container, the /mcp/ endpoint and the REST routes call the same CAD worker, which holds models in memory, and the same DesignStore, which keeps versioned source on disk; the engine hands shapes to the renderer, printability, bed_fit, fit_check and plate_export modules; renders are cached in /renders, and exports and designs live in /workspace." src="docs/architecture.svg">
 </picture>
 
 How it is built, and why: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
@@ -217,7 +217,7 @@ designs/bracket/
 
 | Endpoint | Method | Purpose | Since |
 |---|---|---|---|
-| `/health` | GET | `{"status":"ok","version":"X"}` | v0.1 |
+| `/health` | GET | `{"status":"ok","version":"X","worker":{…}}`; `worker` is the CAD process: state, jobs stopped, last stop | v0.1 (`worker` unreleased) |
 | `/model/create` | POST | Execute build123d code, store as named model, return geometry + base64 preview | v0.1 |
 | `/model/modify` | POST | Re-execute for an existing name | v0.1 |
 | `/model/list` | GET | List loaded models | v0.1 |
@@ -294,6 +294,9 @@ with the same auth headers.
 | `PARTSMITH_MAX_BODY_BYTES` | `1048576` (1 MiB) | Reject REST requests larger than this. `/mcp` is exempt. |
 | `PARTSMITH_INLINE_MAX_BYTES` | `8388608` (8 MiB) | MCP file payloads above this return a `url_path` instead of inlining. |
 | `PARTSMITH_BED_MM` | `256,256,256` (Bambu X1C) | Build volume `x,y,z` in mm for the printability bed-fit check. Per-call `bed_mm` overrides it. |
+| `PARTSMITH_MESH_TOLERANCE_MM` | `0.1` | Furthest a triangle may lie from the true surface, in renders, checks, STL and 3MF (unreleased). Smaller is finer, slower and larger. STEP exports are exact and unaffected. |
+| `PARTSMITH_OP_TIMEOUT_S` | `45` | Seconds one request may spend on CAD work, waiting included (unreleased). Keep it below your gateway's or client's own timeout, often 60 s. |
+| `PARTSMITH_WORKER_MEMORY_MB` | `1536` | MiB the CAD worker may hold before its job is stopped (unreleased). Keep it a few hundred below the container's memory limit; `0` turns the check off. |
 | `PARTSMITH_DESIGNS_DIR` | `{workspace}/designs` | Where saved designs live (unreleased). Mount it writable by uid 1000. |
 | `PARTSMITH_AUTOSAVE` | `0` | `1`: keep every successful named build as the next version (unreleased). Per-call `save` overrides it. |
 
@@ -302,9 +305,18 @@ with the same auth headers.
 - **Models are in-memory; designs are on disk.** Container restart
   wipes the model registry (LRU-capped at 32) but never the design
   store. Use `save_design` to persist anything you want to keep.
-- **Cross-protocol state is shared** — REST and MCP wrap the same
-  `CADEngine`.
-- **Single uvicorn worker** — concurrent renders serialize, and the
+- **CAD work is limited** (unreleased) — it runs in a worker process.
+  A build, render or export that passes the time or memory limit is
+  stopped with an error naming the line it was on, and the server keeps
+  answering. REST returns 504 for the time limit, 503 if earlier work
+  used it up, and 500 for memory or a crash; a stopped build comes back
+  as `success: false`, like any failed build. Your other models are
+  rebuilt from source when next used. Failures carry a
+  `troubleshooting` block with the likely cause and what to `try`, in
+  order.
+- **Cross-protocol state is shared** — REST and MCP use the same
+  CAD worker.
+- **Single uvicorn worker** — CAD work runs one job at a time, and the
   model registry is process memory, so a second worker would hold a
   different set of models. Fine for single-user.
 - **Bind-mount perms** — the container runs as uid 1000; `workspace/`

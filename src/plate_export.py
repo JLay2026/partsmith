@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Optional, Sequence
 
 from .bed_fit import bed_from_env, check_bed_fit
+from .meshing import ANGLE_RAD, TOLERANCE_MM, absolute_mesher
 
 _MODEL_PATH = "3D/3dmodel.model"
 LAYOUTS = ("arrange", "as_modeled")
@@ -40,22 +41,27 @@ LAYOUTS = ("arrange", "as_modeled")
 
 def write_3mf(parts: Sequence[tuple[str, Any, Sequence[float]]], path: Path) -> None:
     """Write ``parts`` ([(name, shape, offset_xyz), ...]) as named objects."""
-    from build123d import Location, Mesher
+    from build123d import Location
 
-    mesher = Mesher()
-    for name, shape, offset in parts:
-        loc = Location(tuple(float(v) for v in offset))
-        mesher.add_shape(shape.moved(loc), part_number=name)
-    mesher.write(str(path))
+    with absolute_mesher() as mesher:
+        for name, shape, offset in parts:
+            loc = Location(tuple(float(v) for v in offset))
+            mesher.add_shape(
+                shape.moved(loc),
+                linear_deflection=TOLERANCE_MM, angular_deflection=ANGLE_RAD,
+                part_number=name,
+            )
+        mesher.write(str(path))
     _name_objects(path)
 
 
 def _name_objects(path: Path) -> None:
-    """Add the core-spec ``name`` attribute next to build123d's ``partnumber``.
+    """Set the core-spec ``name`` attribute next to build123d's ``partnumber``.
 
-    Slicers label objects by ``name``; build123d only writes
-    ``partnumber``. Names are NAME_PATTERN-validated upstream
-    ([A-Za-z0-9_-]), so no XML escaping is needed.
+    Slicers label objects by ``name``; build123d writes ``partnumber``
+    (and ``name`` only for a labelled shape). Names are
+    NAME_PATTERN-validated upstream ([A-Za-z0-9_-]), so no XML escaping
+    is needed.
     """
     with zipfile.ZipFile(path) as zin:
         entries = [(info, zin.read(info.filename)) for info in zin.infolist()]
@@ -66,15 +72,21 @@ def _name_objects(path: Path) -> None:
             for info, data in entries:
                 if info.filename == _MODEL_PATH:
                     data = re.sub(
-                        rb'partnumber="([A-Za-z0-9_-]+)"',
-                        rb'name="\1" partnumber="\1"',
-                        data,
+                        rb'<object\b[^>]*\bpartnumber="[A-Za-z0-9_-]+"[^>]*>', _one_name, data,
                     )
                 zout.writestr(info, data)
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
+
+
+def _one_name(m: "re.Match[bytes]") -> bytes:
+    """An object tag with ``name`` = its partnumber. build123d already
+    writes ``name`` from a shape's label: drop it, since a repeated
+    attribute makes the XML invalid."""
+    tag = re.sub(rb'\sname="[^"]*"', b"", m.group(0))
+    return re.sub(rb'partnumber="([A-Za-z0-9_-]+)"', rb'name="\1" partnumber="\1"', tag)
 
 
 def _bounds(shape: Any) -> tuple[list[float], list[float]]:

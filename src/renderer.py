@@ -27,8 +27,6 @@ simple W/H text overlay on render_2d stays as-is.
 from __future__ import annotations
 
 import io
-import os
-import tempfile
 from datetime import date
 from typing import Any, Optional
 
@@ -42,6 +40,8 @@ import trimesh  # noqa: E402
 from matplotlib.collections import PolyCollection  # noqa: E402
 from matplotlib.colors import to_rgb  # noqa: E402
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection  # noqa: E402
+
+from .meshing import to_trimesh  # noqa: E402
 
 # View name -> (elev, azim) for mpl_toolkits.mplot3d.view_init
 VIEW_ANGLES_3D = {
@@ -123,26 +123,6 @@ def _shade_faces(
     return np.hstack([face_rgb, alpha])
 
 
-def _shape_to_trimesh(shape: Any) -> trimesh.Trimesh:
-    """Build123d Shape -> trimesh.Trimesh via STL round-trip on a temp file."""
-    from build123d import export_stl
-
-    fd, tmp_path = tempfile.mkstemp(suffix=".stl")
-    os.close(fd)
-    try:
-        export_stl(shape, tmp_path)
-        mesh = trimesh.load(tmp_path, force="mesh")
-    finally:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-
-    if isinstance(mesh, trimesh.Scene):
-        mesh = trimesh.util.concatenate(mesh.dump())
-    return mesh
-
-
 def _fig_to_png(fig) -> bytes:
     buf = io.BytesIO()
     fig.savefig(buf, format="png", bbox_inches="tight", dpi=100)
@@ -173,7 +153,7 @@ def _draw_3d(ax, mesh: trimesh.Trimesh) -> None:
 
 def render_3d(shape: Any, view: str = "iso", size: tuple[int, int] = (800, 600)) -> bytes:
     """Render a 3D view of a build123d Shape. Returns PNG bytes."""
-    mesh = _shape_to_trimesh(shape)
+    mesh = to_trimesh(shape)
     elev, azim = VIEW_ANGLES_3D.get(view, VIEW_ANGLES_3D["iso"])
 
     fig = plt.figure(figsize=(size[0] / 100, size[1] / 100), dpi=100)
@@ -196,7 +176,7 @@ def render_2d(
     with_dimensions: bool = True,
 ) -> bytes:
     """Render a 2D orthographic view. Returns PNG bytes."""
-    mesh = _shape_to_trimesh(shape)
+    mesh = to_trimesh(shape)
     axes, mirror, xlabel, ylabel = VIEW_PROJECTIONS_2D.get(
         view, VIEW_PROJECTIONS_2D["front"]
     )
@@ -240,7 +220,7 @@ def render_2d(
 
 def render_multiview(shape: Any, size: tuple[int, int] = (1200, 900)) -> bytes:
     """Composite: front + right + top + iso (shaded). Returns PNG bytes."""
-    mesh = _shape_to_trimesh(shape)
+    mesh = to_trimesh(shape)
     fig = plt.figure(figsize=(size[0] / 100, size[1] / 100), dpi=100)
 
     def _ortho(ax, axes, title, xl, yl):
@@ -372,7 +352,7 @@ def render_section(
         )
 
     normal, axis_idx, plot_axes, xlabel, ylabel, normal_name = SECTION_PLANES[plane]
-    mesh = _shape_to_trimesh(shape)
+    mesh = to_trimesh(shape)
 
     plane_origin = [0.0, 0.0, 0.0]
     plane_origin[axis_idx] = float(at)
@@ -591,7 +571,7 @@ def render_drawing(
           (issue #12).
         - Stays on matplotlib/Agg — no new dependency.
     """
-    mesh = _shape_to_trimesh(shape)
+    mesh = to_trimesh(shape)
     axes, mirror, xlabel, ylabel = VIEW_PROJECTIONS_2D.get(
         view, VIEW_PROJECTIONS_2D["front"]
     )
