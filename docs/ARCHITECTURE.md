@@ -43,7 +43,7 @@ stateful long-poll that hung strict clients.
 
 ## 2. Components
 
-About 4,800 lines of Python in sixteen modules under `src/`.
+About 4,800 lines of Python in seventeen modules under `src/`.
 
 | Module | Holds | Depends on |
 |---|---|---|
@@ -55,10 +55,11 @@ About 4,800 lines of Python in sixteen modules under `src/`.
 | `cad_engine.py` | `CADEngine`: code execution, the model registry, measure, export | build123d |
 | `design_store.py` | `DesignStore`: versioned source on disk, diff, the versioned-name warning | standard library only |
 | `renderer.py` | 3D, 2D, multiview, section and drawing renders to PNG | matplotlib (Agg), trimesh, numpy |
-| `printability.py` | Watertight, manifold and minimum-dimension checks | trimesh, `bed_fit` |
+| `printability.py` | Watertight, manifold and minimum-dimension checks | `meshing`, `bed_fit` |
+| `meshing.py` | Shape to triangles at one precision, in mm, for renders, checks, STL and 3MF | build123d, OCP, trimesh |
 | `bed_fit.py` | Build-volume fit, including 90° reorientations | standard library only |
 | `fit_check.py` | Interference and clearance between two models | the B-rep kernel already loaded |
-| `plate_export.py` | Several models as one 3MF, with placement | build123d `Mesher`, `bed_fit` |
+| `plate_export.py` | Several models as one 3MF, with placement | `meshing`, `bed_fit` |
 | `partsmith_helpers.py` | Seven helpers injected into the execution namespace | build123d |
 | `safe_paths.py` | The one name check (`is_valid_name`) and the one contained path join (`safe_join`) | standard library only |
 | `host_check.py` | `HostCheckMiddleware`: refuses any Host not in `PARTSMITH_ALLOWED_HOSTS` | standard library only |

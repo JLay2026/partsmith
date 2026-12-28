@@ -278,8 +278,8 @@ class CADEngine:
         path = safe_join(self.workspace, f"{safe_name}.{format}")
 
         if format == "stl":
-            from build123d import export_stl
-            export_stl(state.shape, str(path))
+            from .meshing import write_stl
+            write_stl(state.shape, path)
         elif format == "step":
             from build123d import export_step
             export_step(state.shape, str(path))

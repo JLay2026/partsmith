@@ -46,11 +46,26 @@ def fillet(shape, radius):
     while True:
         ctypes.PyDLL(None).sleep(60)
 
+Shape.hang = lambda self: fillet(self, 1)
+
 def crash():
     ctypes.string_at(0)
 
-def export_stl(shape, path):
-    open(path, "w").write(f"solid {shape.volume}")
+Shape.wrapped = property(lambda self: self)
+'''
+MESHER = '''
+class BRepMesh_IncrementalMesh:
+    def __init__(self, shape, *args):
+        self.shape = shape
+    def Perform(self):
+        if self.shape.volume == 7:
+            self.shape.hang()
+'''
+WRITER = '''
+class StlAPI_Writer:
+    def Write(self, shape, path):
+        open(path, "w").write(f"solid {shape.volume}")
+        return True
 '''
 
 HANG = "def make():\n    part = Box(1, 2, 3)\n    return fillet(part, 4)\n\nresult = make()\n"
@@ -62,6 +77,9 @@ def host(tmp_path, monkeypatch):
     stubs.mkdir()
     (stubs / "build123d.py").write_text(BUILD123D)
     (stubs / "numpy.py").write_text("")
+    (stubs / "OCP").mkdir()
+    (stubs / "OCP" / "BRepMesh.py").write_text(MESHER)
+    (stubs / "OCP" / "StlAPI.py").write_text(WRITER)
     monkeypatch.setenv("PYTHONPATH", str(stubs))
     monkeypatch.setattr(cad_host, "OP_TIMEOUT_S", 20.0)
     h = CADHost(workspace=tmp_path / "ws")
@@ -206,11 +224,7 @@ def test_errors_keep_their_type(host):
         host.export("box", "obj")
 
 
-def test_a_stopped_mesh_says_what_to_do_about_the_shape(host, monkeypatch, tmp_path):
-    stub = tmp_path / "stubs" / "build123d.py"
-    stub.write_text(stub.read_text() + "\n_export = export_stl\ndef export_stl(shape, path):\n"
-                    "    fillet(shape, 1) if shape.volume == 7 else _export(shape, path)\n")
-    host.stop()
+def test_a_stopped_mesh_says_what_to_do_about_the_shape(host, monkeypatch):
     host.execute_code("result = Box(7, 1, 1)", "heavy")
     monkeypatch.setattr(cad_host, "OP_TIMEOUT_S", 2.0)
     with pytest.raises(CADStopped) as e:

@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Optional, Sequence
 
 from .bed_fit import bed_from_env, check_bed_fit
+from .meshing import ANGLE_RAD, TOLERANCE_MM, absolute_mesher
 
 _MODEL_PATH = "3D/3dmodel.model"
 LAYOUTS = ("arrange", "as_modeled")
@@ -40,13 +41,17 @@ LAYOUTS = ("arrange", "as_modeled")
 
 def write_3mf(parts: Sequence[tuple[str, Any, Sequence[float]]], path: Path) -> None:
     """Write ``parts`` ([(name, shape, offset_xyz), ...]) as named objects."""
-    from build123d import Location, Mesher
+    from build123d import Location
 
-    mesher = Mesher()
-    for name, shape, offset in parts:
-        loc = Location(tuple(float(v) for v in offset))
-        mesher.add_shape(shape.moved(loc), part_number=name)
-    mesher.write(str(path))
+    with absolute_mesher() as mesher:
+        for name, shape, offset in parts:
+            loc = Location(tuple(float(v) for v in offset))
+            mesher.add_shape(
+                shape.moved(loc),
+                linear_deflection=TOLERANCE_MM, angular_deflection=ANGLE_RAD,
+                part_number=name,
+            )
+        mesher.write(str(path))
     _name_objects(path)
 
 
