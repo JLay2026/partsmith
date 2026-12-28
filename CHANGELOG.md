@@ -7,10 +7,35 @@ this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
 ## [Unreleased]
 
 ### Fixed
+- **A build that never returns no longer takes the server down.** All CAD
+  work (builds, measuring, renders, exports, printability and fit checks)
+  now runs in a worker process with a time limit
+  (`PARTSMITH_OP_TIMEOUT_S`, default 45 s) and a memory limit
+  (`PARTSMITH_WORKER_MEMORY_MB`, default 1536 MiB). Past either, the
+  worker is stopped and replaced, the caller gets an error naming the line
+  and the operation it was on, and the server answers throughout. Models
+  the worker held are rebuilt from source when next used. Why: on
+  2026-12-28 a `fillet` that never returned blocked every request until
+  the container was restarted, and meshing a smooth loft used up the
+  container's memory and killed the server.
+- `exit()` in submitted code fails that build, instead of raising past the
+  engine into the server.
 - A 3MF of a labelled shape (`shape.label = "lid"`) had two `name`
   attributes on its object: build123d writes one from the label and
   `write_3mf` added another. A repeated attribute is invalid XML, which
   slicers can reject. The writer now keeps one, the model's name.
+
+### Changed
+- REST answers 504 when CAD work passes the time limit, 503 when earlier
+  work had used it up, and 500 when it ran out of memory or crashed.
+  `POST /model/create`, `/model/modify` and `/design/save` still answer
+  200 with the failure in the body, as for any failed build.
+- A build that needs more than 45 s, or more than 1536 MiB, now fails
+  where it used to finish. Raise the two settings if you have such parts
+  and your client waits long enough.
+- MCP tools run in threads rather than on the event loop, so
+  `partsmith_health` and the listing tools answer during a long build.
+  CAD jobs still run one at a time.
 
 ## [0.5.0] — 2026-12-17
 

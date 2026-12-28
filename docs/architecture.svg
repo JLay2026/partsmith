@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" width="960" height="640" role="img" aria-labelledby="t d" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">
 <title id="t">partsmith request path</title>
-<desc id="d">MCP and REST clients reach partsmith only through a perimeter, a reverse proxy or MCP gateway, which authenticates. Inside one container and one process, the MCP endpoint and the REST routes call the same CAD engine, which holds models in memory, and the same design store, which keeps versioned source on disk. The engine feeds the renderer and the printability, bed fit, fit check and plate export modules. Renders are cached in /renders; exports and designs live in /workspace.</desc>
+<desc id="d">MCP and REST clients reach partsmith only through a perimeter, a reverse proxy or MCP gateway, which authenticates. Inside one container and one server process, the MCP endpoint and the REST routes call the same CAD engine, which holds models in memory, and the same design store, which keeps versioned source on disk. The engine feeds the renderer and the printability, bed fit, fit check and plate export modules. Renders are cached in /renders; exports and designs live in /workspace.</desc>
 <defs>
 <marker id="a-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7b8c9f"/></marker>
 <marker id="a-ember" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#e0702f"/></marker>
@@ -17,7 +17,7 @@
 <text x="480" y="132" font-size="15" font-weight="600" fill="#9a4513">Perimeter: reverse proxy or MCP gateway</text>
 <text x="480" y="153" font-size="12.5" fill="#5d6d7f">authenticates and terminates TLS; partsmith itself does neither</text>
 <rect x="60" y="190" width="840" height="330" rx="12" fill="#e9eef4" stroke="#7b8c9f" stroke-width="1.5"/>
-<text x="80" y="214" font-size="13" font-weight="600" fill="#5d6d7f" text-anchor="start">partsmith container: one process, one worker, port 8123</text>
+<text x="80" y="214" font-size="13" font-weight="600" fill="#5d6d7f" text-anchor="start">partsmith container: one server, one CAD worker, port 8123</text>
 <line x1="295" y1="168" x2="295" y2="232" stroke="#e0702f" stroke-width="1.6" marker-end="url(#a-ember)"/>
 <line x1="665" y1="168" x2="665" y2="232" stroke="#e0702f" stroke-width="1.6" marker-end="url(#a-ember)"/>
 <rect x="150" y="234" width="290" height="60" rx="8" fill="#f4f7fa" stroke="#7b8c9f" stroke-width="1.5"/>
@@ -31,7 +31,7 @@
 <line x1="600" y1="294" x2="320" y2="332" stroke="#7b8c9f" stroke-width="1.6" marker-end="url(#a-line)"/>
 <line x1="705" y1="294" x2="705" y2="332" stroke="#7b8c9f" stroke-width="1.6" marker-end="url(#a-line)"/>
 <rect x="150" y="334" width="290" height="62" rx="8" fill="#fdeee3" stroke="#e0702f" stroke-width="1.5"/>
-<text x="295.0" y="361.0" font-size="15" font-weight="600" fill="#9a4513">CADEngine</text>
+<text x="295.0" y="361.0" font-size="15" font-weight="600" fill="#9a4513">CAD worker</text>
 <text x="295.0" y="381.0" font-size="12.5" fill="#5d6d7f">runs build123d code; models in memory</text>
 <rect x="520" y="334" width="290" height="62" rx="8" fill="#f4f7fa" stroke="#7b8c9f" stroke-width="1.5"/>
 <text x="665.0" y="361.0" font-size="15" font-weight="600" fill="#27323f">DesignStore</text>

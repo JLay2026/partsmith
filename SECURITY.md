@@ -73,7 +73,9 @@ last line of defense:
   `__builtins__`, no AST filtering. These approaches are escapable in
   practice (the classic `().__class__.__bases__[0].__subclasses__()`
   walk works against any of them) and give false confidence. We do not
-  ship security theatre.
+  ship security theatre. The CAD worker process, with its time and memory
+  limits, is not a sandbox either: it keeps the server answering when a
+  build hangs, and runs as the same user with the same files in reach.
 - **No CORS allow-all.** The default FastAPI config does not enable
   CORS. If you need to call the API from a browser context, add CORS
   middleware explicitly and scope it.
@@ -85,7 +87,7 @@ last line of defense:
 
 - The MCP transport at `/mcp` inherits the same perimeter trust model
   as the REST layer — anything past your reverse proxy reaches both
-  surfaces equally. Both wrap the same `CADEngine` instance so the
+  surfaces equally. Both use the same CAD worker so the
   blast radius is identical.
 - **Host allow-list.** Every request, REST and `/mcp` alike, must carry
   a Host header named in `PARTSMITH_ALLOWED_HOSTS` or it is answered

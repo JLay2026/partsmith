@@ -82,7 +82,7 @@ def build(p: dict[str, str]) -> str:
     out.append(
         '<desc id="d">MCP and REST clients reach partsmith only through a perimeter, '
         "a reverse proxy or MCP gateway, which authenticates. Inside one container "
-        "and one process, the MCP endpoint and the REST routes call the same CAD "
+        "and one server process, the MCP endpoint and the REST routes call the same CAD "
         "engine, which holds models in memory, and the same design store, which "
         "keeps versioned source on disk. The engine feeds the renderer and the "
         "printability, bed fit, fit check and plate export modules. Renders are "
@@ -112,7 +112,7 @@ def build(p: dict[str, str]) -> str:
 
     # container
     rect(60, 190, 840, 330, p["panel"], p["line"], r=12)
-    text(80, 214, "partsmith container: one process, one worker, port 8123", size=13,
+    text(80, 214, "partsmith container: one server, one CAD worker, port 8123", size=13,
          weight=600, anchor="start", fill=p["muted"])
 
     arrow(295, 168, 295, 232, color=p["ember"])
@@ -127,7 +127,7 @@ def build(p: dict[str, str]) -> str:
     arrow(600, 294, 320, 332)
     arrow(705, 294, 705, 332)
 
-    box(150, 334, 290, 62, "CADEngine", "runs build123d code; models in memory", accent=True)
+    box(150, 334, 290, 62, "CAD worker", "runs build123d code; models in memory", accent=True)
     box(520, 334, 290, 62, "DesignStore", "versioned source, diff")
 
     # modules
