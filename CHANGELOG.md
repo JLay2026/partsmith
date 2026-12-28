@@ -37,6 +37,15 @@ this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
   slicers can reject. The writer now keeps one, the model's name.
 
 ### Changed
+- **Meshes use a tolerance in mm, the same for renders, printability, STL
+  and 3MF.** No triangle lies further than `PARTSMITH_MESH_TOLERANCE_MM`
+  (default 0.1) from the true surface. build123d's default is relative to
+  each edge's length, so a part with many short edges got an extremely fine
+  mesh: a smooth loft of 56 faces took 91 s, 1.8 GB and 1.8 million
+  triangles, and its printability check ran out of memory. **Printed curves
+  change slightly:** small ones (under about 80 mm radius) are coarser than
+  before, larger ones finer. Set a smaller tolerance for tight fits. STEP
+  is exact and unaffected.
 - REST answers 504 when CAD work passes the time limit, 503 when earlier
   work had used it up, and 500 when it ran out of memory or crashed.
   `POST /model/create`, `/model/modify` and `/design/save` still answer

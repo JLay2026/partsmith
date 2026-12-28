@@ -286,6 +286,7 @@ with the same auth headers.
 | `PARTSMITH_MAX_BODY_BYTES` | `1048576` (1 MiB) | Reject REST requests larger than this. `/mcp` is exempt. |
 | `PARTSMITH_INLINE_MAX_BYTES` | `8388608` (8 MiB) | MCP file payloads above this return a `url_path` instead of inlining. |
 | `PARTSMITH_BED_MM` | `256,256,256` (Bambu X1C) | Build volume `x,y,z` in mm for the printability bed-fit check. Per-call `bed_mm` overrides it. |
+| `PARTSMITH_MESH_TOLERANCE_MM` | `0.1` | Furthest a triangle may lie from the true surface, in renders, checks, STL and 3MF (unreleased). Smaller is finer, slower and larger. STEP exports are exact and unaffected. |
 | `PARTSMITH_OP_TIMEOUT_S` | `45` | Seconds one request may spend on CAD work, waiting included (unreleased). Keep it below your gateway's or client's own timeout, often 60 s. |
 | `PARTSMITH_WORKER_MEMORY_MB` | `1536` | MiB the CAD worker may hold before its job is stopped (unreleased). Keep it a few hundred below the container's memory limit; `0` turns the check off. |
 

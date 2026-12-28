@@ -81,6 +81,8 @@ Unreleased:
   work used it up, 500 for memory or a crash.
 - Failures carry a `troubleshooting` block (`src/troubleshooting.py`), and
   /health reports the worker's state.
+- One mesh precision, in mm, for renders, checks, STL and 3MF
+  (`src/meshing.py`, `PARTSMITH_MESH_TOLERANCE_MM`).
 """
 
 from __future__ import annotations
@@ -98,7 +100,10 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import __version__
+from . import (
+    __version__,
+    meshing,  # noqa: F401  refuses a bad precision setting at start-up
+)
 from .cad_host import (
     CADHost,
     CADStopped,
