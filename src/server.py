@@ -74,7 +74,7 @@ v0.5.0:
   `PARTSMITH_ALLOWED_HOSTS`): REST and `/mcp` refuse a Host header that
   is not listed, which closes DNS rebinding against a loopback port.
 
-Unreleased:
+v0.6.0:
 - CAD work runs in a worker process with a time and a memory limit
   (`src/cad_host.py`, `src/cad_worker.py`). A job past either is stopped
   and the server keeps answering: 504 for a time limit, 503 when earlier
@@ -83,6 +83,8 @@ Unreleased:
   /health reports the worker's state.
 - One mesh precision, in mm, for renders, checks, STL and 3MF
   (`src/meshing.py`, `PARTSMITH_MESH_TOLERANCE_MM`).
+- Builds kept as versions on request, with where each came from (#51,
+  `src/versions.py`, `PARTSMITH_AUTOSAVE`, `PARTSMITH_DESIGNS_DIR`).
 """
 
 from __future__ import annotations
