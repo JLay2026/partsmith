@@ -117,6 +117,7 @@ from .cad_host import (
     render_drawing,
     render_multiview,
     render_section,
+    review,
 )
 from .design_store import DesignStore, versioned_name_warning
 from .host_check import HostCheckMiddleware, parse_allowed_hosts
@@ -291,6 +292,11 @@ class PrintabilityRequest(BaseModel):
     bed_mm: Optional[list[Annotated[float, Field(gt=0.0, le=10000.0)]]] = Field(
         None, min_length=3, max_length=3,
     )
+
+
+class ReviewRequest(PrintabilityRequest):
+    """v0.7.0 (#14): bodies is how many separate pieces are meant."""
+    bodies: int = Field(1, ge=1, le=1000)
 
 
 class FitRequest(BaseModel):
@@ -536,6 +542,24 @@ def analyze_printability_endpoint(req: PrintabilityRequest):
         min_wall_thickness_mm=req.min_wall_thickness,
         bed_mm=req.bed_mm,
     )
+
+
+@app.post("/review")
+def review_endpoint(req: ReviewRequest):
+    """v0.7.0 (#14): metrics, issues and a contact sheet in one call."""
+    state = engine.get(req.name)
+    if not state or not state.shape:
+        raise HTTPException(404, f"No model '{req.name or 'active'}' found")
+    report, png = review(
+        state.shape,
+        title=state.name,
+        bodies=req.bodies,
+        min_wall_thickness_mm=req.min_wall_thickness,
+        bed_mm=req.bed_mm,
+    )
+    path = _render_path(f"{state.name}_review.png")
+    _safe_write(path, png, "review render")
+    return {**report, "path": str(path), "base64": base64.b64encode(png).decode("ascii")}
 
 
 @app.post("/analyze/fit")

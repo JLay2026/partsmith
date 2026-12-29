@@ -34,6 +34,7 @@ SHAPE_OPS = {
     "render_multiview": ("renderer", "render_multiview"),
     "render_section": ("renderer", "render_section"),
     "printability": ("printability", "analyze"),
+    "review": ("review", "review"),
     "check_fit": ("fit_check", "check_fit"),
 }
 

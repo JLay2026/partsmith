@@ -27,6 +27,9 @@ v0.4.0: build-volume fit in analyze_printability (bed_fit); save_design
                    read saved source (parity with REST GET /design/{name}).
                    partsmith_export_plate (issue #26): several models in
                    one standard 3MF plate, laid out side by side.
+v0.7.0 (issue #14): partsmith_review: metrics, issues and a contact
+                   sheet, sent as an image the client can show, not as
+                   base64 text.
 """
 from __future__ import annotations
 
@@ -38,7 +41,7 @@ from pathlib import Path
 from typing import Optional, Union
 
 import anyio
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import FastMCP, Image
 
 from . import __version__
 from .cad_host import (
@@ -52,6 +55,7 @@ from .cad_host import (
     render_drawing,
     render_multiview,
     render_section,
+    review,
 )
 from .design_store import DesignStore, versioned_name_warning
 from .versions import Versions
@@ -143,7 +147,7 @@ def build_mcp(
     """Build a FastMCP server exposing partsmith tools."""
     mcp = FastMCP("partsmith")
 
-    def tool(fn):
+    def tool(fn, **options):
         """Register a tool that runs in a thread, under one time limit.
 
         FastMCP calls plain functions on the event loop, where one that
@@ -161,7 +165,7 @@ def build_mcp(
         async def run(**kwargs):
             return await anyio.to_thread.run_sync(functools.partial(limited, **kwargs))
 
-        return mcp.tool()(run)
+        return mcp.tool(**options)(run)
 
     def _do_create(
         code: str,
@@ -540,6 +544,48 @@ def build_mcp(
             min_wall_thickness_mm=min_wall_thickness_mm,
             bed_mm=bed_mm,
         )
+
+    @functools.partial(tool, structured_output=False)
+    def partsmith_review(
+        name: str = "default",
+        bodies: int = 1,
+        min_wall_thickness_mm: float = 0.8,
+        bed_mm: Optional[list[float]] = None,
+    ):
+        """Review a loaded model in one call. Use it after each change.
+
+        Returns the numbers as JSON, then one picture: six faces, an
+        isometric view, and that view cut open at mid X, Y and Z, where
+        solid material is orange. The picture is for looking at; for a PNG
+        file use the render tools.
+
+        Read ``issues`` first; ``ok`` is true when there are none. They
+        cover everything partsmith_analyze_printability checks, and parts
+        that came out as more or fewer separate bodies than intended (a
+        union that didn't join). ``sealed_cavities`` counts closed voids.
+        Local wall thickness is not measured: look at the cuts, or use
+        partsmith_render_section.
+
+        Args:
+            name: Model identifier (default "default").
+            bodies: Separate pieces the model is meant to have (default 1).
+            min_wall_thickness_mm: Threshold for the whole-part thinness
+                check.
+            bed_mm: [x, y, z] build volume override, as in
+                partsmith_analyze_printability.
+        """
+        state, err = _need_shape(name)
+        if err:
+            return err
+        if bed_mm is not None and (
+            len(bed_mm) != 3 or any(b <= 0 for b in bed_mm)
+        ):
+            return {"error": "bed_mm must be [x, y, z] in mm, each > 0"}
+        report, png = review(
+            state.shape, title=name, bodies=bodies,
+            min_wall_thickness_mm=min_wall_thickness_mm, bed_mm=bed_mm,
+        )
+        return [report, Image(data=png, format="png")]
 
     @tool
     def partsmith_check_fit(

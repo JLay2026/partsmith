@@ -35,9 +35,16 @@ def analyze(
     env / X1C default for the build-volume fit check. A part that fits
     in no 90-degree orientation is reported as an issue.
     """
-    issues: list[str] = []
+    return analyze_mesh(to_trimesh(shape), min_wall_thickness_mm, bed_mm)
 
-    mesh = to_trimesh(shape)
+
+def analyze_mesh(
+    mesh: Any,
+    min_wall_thickness_mm: float = 0.8,
+    bed_mm: Optional[Sequence[float]] = None,
+) -> dict:
+    """``analyze`` for a shape that is already triangles."""
+    issues: list[str] = []
 
     bb = mesh.bounds
     dims = (bb[1] - bb[0]).tolist()

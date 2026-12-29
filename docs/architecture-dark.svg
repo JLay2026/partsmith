@@ -22,7 +22,7 @@
 <line x1="665" y1="168" x2="665" y2="232" stroke="#f5894a" stroke-width="1.6" marker-end="url(#a-ember)"/>
 <rect x="150" y="234" width="290" height="60" rx="8" fill="#27323f" stroke="#8596aa" stroke-width="1.5"/>
 <text x="295.0" y="260.0" font-size="15" font-weight="600" fill="#dfe6ee">/mcp/</text>
-<text x="295.0" y="280.0" font-size="12.5" fill="#9fb0c3">FastMCP, Streamable HTTP, 21 tools</text>
+<text x="295.0" y="280.0" font-size="12.5" fill="#9fb0c3">FastMCP, Streamable HTTP, 22 tools</text>
 <rect x="520" y="234" width="290" height="60" rx="8" fill="#27323f" stroke="#8596aa" stroke-width="1.5"/>
 <text x="665.0" y="260.0" font-size="15" font-weight="600" fill="#dfe6ee">REST routes</text>
 <text x="665.0" y="280.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#9fb0c3">/model /render /export /analyze /design</text>

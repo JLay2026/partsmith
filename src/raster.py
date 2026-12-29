@@ -16,6 +16,7 @@ import numpy as np
 
 BODY = np.array([0x9B, 0xB0, 0xC9]) / 255
 EDGE = np.array([0x2A, 0x36, 0x46]) / 255
+CUT = np.array([0xE0, 0x70, 0x2F]) / 255  # as in render_section
 AMBIENT = 0.38
 # From the viewer's upper left, so faces read the same from every side.
 LIGHT = np.array([-0.35, 0.55, 0.76])
@@ -87,19 +88,30 @@ def render(
     size: tuple[int, int],
     scale: Optional[float] = None,
     closed: bool = True,
+    cut: Optional[tuple[int, float]] = None,
 ) -> np.ndarray:
     """Render a mesh on white. Returns an (h, w, 3) uint8 image.
 
     ``scale`` is in pixels per mm; by default the part fills the image.
     ``closed`` says the mesh has no openings, so faces turned away are never
     seen and are skipped. Pass False for a surface, or a mesh with holes.
+    ``cut`` is (axis 0-2, position in mm): the viewer's side of that plane is
+    removed, and solid material it cuts through is shown in ``CUT``.
     """
     ss = SUPERSAMPLE
     w, h = size[0] * ss, size[1] * ss
     cam = camera(elev, azim)
     scale = (scale or fit_scale(verts, elev, azim, size)) * ss
     p = verts @ cam.T
-    p = (p - (p.min(0) + p.max(0)) / 2) * scale * [1, -1, 1] + [w / 2, h / 2, 0]
+    middle = (p.min(0) + p.max(0)) / 2
+    p = (p - middle) * scale * [1, -1, 1] + [w / 2, h / 2, 0]
+
+    def kept(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> np.ndarray:
+        """Whether points of the image are on the far side of the cut."""
+        axis, at = cut
+        view = np.stack([x - w / 2, h / 2 - y, z], axis=1) / scale + middle
+        beyond = view @ cam[:, axis] - at
+        return beyond <= 0 if cam[2, axis] > 0 else beyond >= 0
 
     corners = verts[faces]
     normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
@@ -108,8 +120,11 @@ def render(
 
     depth = np.full(w * h, -np.inf)
     seen = np.full(w * h, -1)
-    drawn = np.flatnonzero(front) if closed else np.arange(len(faces))
+    drawn = np.flatnonzero(front) if closed and cut is None else np.arange(len(faces))
     for px, z, f in _fragments(p[faces[drawn]], w, h):
+        if cut is not None:
+            keep = kept(px % w + 0.5, px // w + 0.5, z)
+            px, z, f = px[keep], z[keep], f[keep]
         order = np.lexsort((z, px))
         px, z, f = px[order], z[order], drawn[f[order]]
         nearest = np.r_[px[1:] != px[:-1], True][: len(px)]
@@ -122,6 +137,9 @@ def render(
     img = np.ones((w * h, 3))
     hit = seen >= 0
     img[hit] = shade[seen[hit], None] * BODY
+    # Through the cut, the inside of a face means solid material was opened.
+    opened = hit & ~front[seen] if closed and cut is not None else np.zeros_like(hit)
+    img[opened] = CUT
     img = img.reshape(h, w, 3)
 
     # Lines: sharp edges, outlines (one face towards us, one away), openings.
@@ -134,6 +152,8 @@ def render(
     i = np.repeat(np.arange(len(lines)), n)
     k = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
     q = start[i] + step[i] * (k / np.maximum(n - 1, 1)[i])[:, None]
+    if cut is not None:
+        q = q[kept(*q.T)]
     x = np.clip(np.floor(q[:, 0]).astype(int), 0, w - 1)
     y = np.clip(np.floor(q[:, 1]).astype(int), 0, h - 1)
     # Seen if level with the surface at its pixel or at one beside it.
@@ -144,6 +164,10 @@ def render(
     for o in range(ss):
         img[y, np.minimum(x + o, w - 1)] = EDGE
         img[np.minimum(y + o, h - 1), x] = EDGE
+
+    opened = opened.reshape(h, w)
+    img[:, 1:][opened[:, 1:] != opened[:, :-1]] = EDGE
+    img[1:][opened[1:] != opened[:-1]] = EDGE
 
     img = img.reshape(size[1], ss, size[0], ss, 3).mean((1, 3))
     return (img * 255).round().astype(np.uint8)

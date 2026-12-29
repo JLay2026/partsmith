@@ -6,6 +6,18 @@ this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
 
 ## [Unreleased]
 
+### Added
+- **`partsmith_review` and `POST /review`: one look at a part before
+  printing it** (#14). Returns the printability numbers, the count of
+  separate bodies and sealed cavities, the center of mass, a list of
+  `issues`, and a contact sheet: six faces, iso, and iso cut open at mid X,
+  Y and Z with solid material in orange. A part in more pieces than
+  `bodies` (default 1) is an issue. Why: a union that didn't join, or a wall
+  that came out thin, was found in the slicer or after printing.
+- Over MCP the contact sheet is image content, not base64 text, so a client
+  can show it to the model. As text, an 87 KB sheet is about 116,000
+  characters, more than some clients accept in one result.
+
 ### Changed
 - **3D renders show only what can be seen** (#14). `render_3d`, all four
   panes of `render_multiview` and the create/load previews come from a new

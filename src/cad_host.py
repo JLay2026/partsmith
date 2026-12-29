@@ -55,7 +55,7 @@ _MIN_RUN_S = 0.5
 # Operations that turn a shape into triangles before anything else.
 _MESHES = {
     "render_2d", "render_3d", "render_drawing", "render_multiview", "render_section",
-    "printability", "export", "export_plate",
+    "printability", "review", "export", "export_plate",
 }
 BUSY = "earlier CAD work used up the time limit, so this request never ran. Send it again."
 _deadline: contextvars.ContextVar[Optional[float]] = contextvars.ContextVar(
@@ -447,4 +447,5 @@ render_drawing = _shape_op("render_drawing")
 render_multiview = _shape_op("render_multiview")
 render_section = _shape_op("render_section")
 analyze_printability = _shape_op("printability")
+review = _shape_op("review")
 check_fit = _shape_op("check_fit")
