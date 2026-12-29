@@ -117,7 +117,7 @@ def build(p: dict[str, str]) -> str:
 
     arrow(295, 168, 295, 232, color=p["ember"])
     arrow(665, 168, 665, 232, color=p["ember"])
-    box(150, 234, 290, 60, "/mcp/", "FastMCP, Streamable HTTP, 21 tools")
+    box(150, 234, 290, 60, "/mcp/", "FastMCP, Streamable HTTP, 22 tools")
     box(520, 234, 290, 60, "REST routes",
         "/model /render /export /analyze /design", mono_sub=True)
 

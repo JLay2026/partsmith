@@ -146,6 +146,12 @@ assert (image(solid, 30, -60) == image(solid - Box(40, 20, 10), 30, -60)).all()
 # A surface has no inside: it is drawn from behind too.
 sheet = Plane.XY * Rectangle(50, 20)
 assert (image(sheet, -90, -90, closed=False) < 250).any(axis=2).sum() >= 9000
+
+# Cut at mid Y, the cavity shows as a hole in 60 x 30 - 40 x 10 mm of solid.
+m = to_trimesh(solid - Box(40, 20, 10))
+cut = raster.render(m.vertices, m.faces, 0, -90, (400, 300), scale=3, cut=(1, 0.0))
+orange = int((np.abs(cut - np.round(raster.CUT * 255)) <= 1).all(axis=2).sum())
+assert 11500 <= orange <= 12600, orange
 result = solid
 """
 

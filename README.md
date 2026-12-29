@@ -222,7 +222,7 @@ designs/bracket/
 | `/model/modify` | POST | Re-execute for an existing name | v0.1 |
 | `/model/list` | GET | List loaded models | v0.1 |
 | `/model/{name}/measure` | GET | Bounding box, volume, area, topology counts | v0.1 |
-| `/render/3d` | POST | 3D shaded view (Lambertian), base64 PNG | v0.1 |
+| `/render/3d` | POST | 3D shaded view, hidden surfaces removed, base64 PNG | v0.1 |
 | `/render/2d` | POST | 2D orthographic view + optional dimensions | v0.1 |
 | `/render/multiview` | POST | Composite: front + right + top + iso | v0.1 |
 | `/render/section` | POST | **2D cross-section** on XY/XZ/YZ at an offset | v0.2.6 |
@@ -231,6 +231,7 @@ designs/bracket/
 | `/export` | POST | Export STL / STEP / 3MF as binary | v0.1 |
 | `/export/plate` | POST | Several models on one plate as one 3MF (`names`, `layout`=`arrange`\|`as_modeled`, `gap_mm`, `bed_mm`); placements in `X-Partsmith-Plate` header | v0.4.0 |
 | `/analyze/printability` | POST | Watertight / manifold / min-dimension + bed-fit check (`bed_mm` override) | v0.1 (bed-fit v0.4.0) |
+| `/review` | POST | **One look before printing**: metrics, issues (not watertight, separate bodies, bed fit) and a contact sheet of six faces, iso and three cutaways (`bodies`, `min_wall_thickness`, `bed_mm`) | v0.7.0 |
 | `/analyze/fit` | POST | Interference + clearance between two models (`name_a`, `name_b`, `min_clearance_mm`, `offset_b`) | v0.4.0 |
 | `/workspace/{filename}` | GET | Stream a previously-exported file (MCP large-file fallback) | v0.2 |
 | `/design/save` | POST | Save a design version (also executes as a model) | v0.2.4 |
@@ -257,6 +258,7 @@ All prefixed `partsmith_` to avoid collisions in multi-server setups.
 | `partsmith_render_multiview` | 2×2 composite | v0.2 |
 | `partsmith_render_section` | **Cross-section** through a plane | v0.2.6 |
 | `partsmith_render_drawing` | Dimensioned engineering drawing + title block | v0.3.4 |
+| `partsmith_review` | **One look before printing**: metrics, issues and a contact sheet with cutaways, sent as an image | v0.7.0 |
 | `partsmith_export` | Export STL / STEP / 3MF | v0.2 |
 | `partsmith_export_plate` | Several models on one print plate as one 3MF (side-by-side by default) | v0.4.0 |
 | `partsmith_analyze_printability` | Watertight / manifold / min-dimension + **bed-fit** check | v0.2 (bed-fit v0.4.0) |

@@ -99,12 +99,12 @@ def _fig_to_png(fig, tight: bool = True) -> bytes:
     return buf.getvalue()
 
 
-def _paint(fig, mesh: trimesh.Trimesh, view: str, box, scale=None) -> None:
+def _paint(fig, mesh: trimesh.Trimesh, view: str, box, scale=None, cut=None) -> None:
     """Draw ``view`` into ``box`` (left, bottom, width, height in pixels)."""
     left, bottom, width, height = box
     img = raster.render(
         mesh.vertices, mesh.faces, *VIEW_ANGLES_3D[view], (width, height),
-        scale=scale, closed=bool(mesh.is_volume),
+        scale=scale, closed=bool(mesh.is_volume), cut=cut,
     )
     fig.figimage(img[::-1], left, bottom, origin="lower")
 
@@ -216,6 +216,36 @@ def render_multiview(shape: Any, size: tuple[int, int] = (1200, 900)) -> bytes:
         fig.text((left + w / 2) / size[0], (bottom + h - caption / 2) / size[1], text,
                  ha="center", va="center", fontsize=9)
         _draw_axes_marker(fig, view, left + 30, bottom + 30, 18)
+    return _fig_to_png(fig, tight=False)
+
+
+def contact_sheet(mesh: trimesh.Trimesh, title: str = "") -> bytes:
+    """Six faces, iso, and iso cut open at mid X, Y and Z, in one PNG.
+
+    The faces share one scale, and so do the iso views, so two versions of a
+    part can be compared pane by pane.
+    """
+    (x0, y0, z0), (dx, dy, dz) = mesh.vertices.min(axis=0), np.ptp(mesh.vertices, axis=0)
+    w, h, caption, header = 310, 290, 22, 26
+    pane = (w, h - caption)
+    faces = ("front", "back", "left", "right", "top", "bottom")
+    scale = min(raster.fit_scale(mesh.vertices, *VIEW_ANGLES_3D[v], pane) for v in faces)
+    cuts = [(axis, start + span / 2) for axis, (start, span)
+            in enumerate(((x0, dx), (y0, dy), (z0, dz)))]
+    panes = [(v, v.capitalize(), scale, None) for v in faces] + [("iso", "Iso", None, None)] + [
+        ("iso", f"Cut at {'XYZ'[axis]} = {at:.1f}", None, (axis, at)) for axis, at in cuts
+    ]
+
+    width, height = 5 * w, 2 * h + header
+    fig = plt.figure(figsize=(width / 100, height / 100), dpi=100)
+    fig.text(0.5, 1 - header / 2 / height, f"{title}    X {dx:.1f}  Y {dy:.1f}  Z {dz:.1f} mm",
+             ha="center", va="center", fontsize=10, weight="bold")
+    for i, (view, text, px, cut) in enumerate(panes):
+        left, bottom = i % 5 * w, (1 - i // 5) * h
+        _paint(fig, mesh, view, (left, bottom, *pane), px, cut)
+        fig.text((left + w / 2) / width, (bottom + h - caption / 2) / height, text,
+                 ha="center", va="center", fontsize=9)
+        _draw_axes_marker(fig, view, left + 24, bottom + 22, 14)
     return _fig_to_png(fig, tight=False)
 
 

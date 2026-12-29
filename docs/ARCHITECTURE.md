@@ -1,6 +1,6 @@
 # partsmith architecture
 
-**Status:** Current as of v0.6.0
+**Status:** Current as of v0.6.0, plus the unreleased 3D renderer and review
 **Date:** 2026-12-28
 **Related:** [`README.md`](../README.md) (tool and endpoint tables),
 [`SECURITY.md`](../SECURITY.md) (threat model), [`ROADMAP.md`](../ROADMAP.md)
@@ -43,19 +43,21 @@ stateful long-poll that hung strict clients.
 
 ## 2. Components
 
-About 5,000 lines of Python in eighteen modules under `src/`.
+About 5,300 lines of Python in twenty modules under `src/`.
 
 | Module | Holds | Depends on |
 |---|---|---|
 | `server.py` | The FastAPI app, request schemas, every REST route, the Host allow-list and body-size middleware, the MCP mount | all of the below |
-| `mcp_transport.py` | `build_mcp()`: the 21 `partsmith_*` tools, the file-response contract (section 5), the opt-in preview | `cad_host`, store |
+| `mcp_transport.py` | `build_mcp()`: the 22 `partsmith_*` tools, the file-response contract (section 5), the opt-in preview | `cad_host`, store |
 | `cad_host.py` | `CADHost`: the server's side of the CAD worker. Same methods as `CADEngine`, plus the time and memory limits, the model registry, and rebuilding models from source | standard library only |
 | `cad_worker.py` | The worker process: holds the `CADEngine` and runs every operation that touches a shape | engine; renderer and analysis modules on first use |
 | `troubleshooting.py` | What a failure means and what to try next, from the operation and the caller's line | standard library only |
 | `cad_engine.py` | `CADEngine`: code execution, the model registry, measure, export | build123d |
 | `design_store.py` | `DesignStore`: versioned source on disk, diff, the versioned-name warning | standard library only |
 | `versions.py` | `Versions`: builds kept as versions when asked (`PARTSMITH_AUTOSAVE` / `save`), and where each came from; shared by REST and MCP | `cad_host`, store |
-| `renderer.py` | 3D, 2D, multiview, section and drawing renders to PNG | matplotlib (Agg), trimesh, numpy |
+| `renderer.py` | 3D, 2D, multiview, section and drawing renders, and the review contact sheet, to PNG | `raster`, matplotlib (Agg), trimesh, numpy |
+| `raster.py` | Depth-buffer renderer for every 3D view and cutaway | numpy |
+| `review.py` | One look at a part: metrics, issues, bodies and cavities, contact sheet | `meshing`, `printability`, `renderer` |
 | `printability.py` | Watertight, manifold and minimum-dimension checks | `meshing`, `bed_fit` |
 | `meshing.py` | Shape to triangles at one precision, in mm, for renders, checks, STL and 3MF | build123d, OCP, trimesh |
 | `bed_fit.py` | Build-volume fit, including 90° reorientations | standard library only |
@@ -130,7 +132,7 @@ Containment comes from the container and the network, set out in
 ## 5. The file-response contract
 
 Renders and exports are bytes, and an MCP client receives them inside a JSON
-tool result. Three rules bound that, each added after a real failure:
+tool result. Four rules bound that, each added after a real failure:
 
 1. **Every file response carries `sha256` and `size_bytes`** (v0.3.5), so a
    client can verify what it wrote. A truncated write becomes a detected,
@@ -142,6 +144,9 @@ tool result. Three rules bound that, each added after a real failure:
 3. **No tool embeds an image the caller did not ask for** (v0.3.6). The
    create, modify and load preview is opt-in, rendered small, and dropped with
    a note if it exceeds `PARTSMITH_PREVIEW_INLINE_MAX` (48 KB).
+4. **`partsmith_review` sends its picture as MCP image content** (v0.7.0), not
+   as base64 text, so a client can show it to the model directly. It is for
+   looking at and carries no `sha256`; the render tools are for files.
 
 The REST surface returns binary bodies directly and is not subject to these
 limits, apart from the 1 MiB cap on request bodies. `/mcp` is exempt from that
@@ -252,8 +257,8 @@ Each names what it costs and what would reverse it.
 
 ## 10. Known limits
 
-- **Rendering is matplotlib on a triangulated mesh.** Good enough to confirm
-  shape and overall size; not review-grade (#14).
+- **Renders show the mesh, not the exact shape**: flat triangles within
+  `PARTSMITH_MESH_TOLERANCE_MM`. No shadows, textures or transparency.
 - **"Minimum wall" is the smallest bounding-box dimension**, not local wall
   thickness.
 - **The registry holds 32 models.** The least recently used is evicted without

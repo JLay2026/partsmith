@@ -88,20 +88,20 @@ Current iso-view renders are "good enough to confirm not garbage" but
 you can't tell from them whether wall thickness, screw hole position,
 or fillet radius is right. Better outputs → fewer print failures.
 **Cross-sections (v0.2.6), section fill + topology diffs (v0.3.3), and
-dimensioned drawings (v0.3.4) have all shipped.** Only the renderer
-swap remains, and it's a "may decline" spike.
+dimensioned drawings (v0.3.4) have all shipped.** The renderer (#14) was
+replaced without a new dependency.
 
 | Issue | Item | What it gives you | Effort | Status |
 |---|---|---|---|---|
 | [#8](https://github.com/JLay2026/partsmith/issues/8) | Cross-sections — `partsmith_render_section(name, plane, at)` | See internal cavities, wall thickness, snap-fit clearances | M | ✅ Shipped v0.2.6 |
 | [#13](https://github.com/JLay2026/partsmith/issues/13) | Cross-section fill + topology-complexity deltas | Solid material reads at a glance; richer version diffs | S-M | ✅ Shipped v0.3.3 |
 | [#12](https://github.com/JLay2026/partsmith/issues/12) | Dimensioned 2D engineering drawings — `partsmith_render_drawing(name, view)` | Visual confirmation the bracket is 50 mm wide BEFORE printing | M | ✅ Shipped v0.3.4 |
-| [#14](https://github.com/JLay2026/partsmith/issues/14) | Review-grade renderer (re-scoped: diagnostics JSON + contact sheet + legibility; engine swap behind a gate) | Review a part inline without a slicer round-trip | M | ⬜ v0.7.0 — after Theme 3 |
+| [#14](https://github.com/JLay2026/partsmith/issues/14) | Review-grade renderer: depth-buffer 3D views, and `partsmith_review` (metrics, issues, contact sheet with cutaways) | Review a part inline without a slicer round-trip | M | 🟡 Merged for v0.7.0; overhangs, local wall thickness and before/after wait for real use |
 | — | Drawing feature callouts (hole Ø, c-to-c spacing) | Per-feature dims, not just overall W/H | M | ⬜ Deferred from v0.3.4 (needs reliable mesh circle detection; earn with real demand) |
 | — | Multi-color preview — indicate AMS slot per face/body | Once you're using all 4 AMS slots for a part | L | ⬜ No issue yet |
 
 **Target release:** Theme 2 substantially done at v0.3.4. File issues
-when starting the renderer swap or feature callouts.
+when starting feature callouts.
 
 ---
 
@@ -224,7 +224,7 @@ v0.6.0  ✅ reliability — CAD work in a worker process with a time and a
           came from (#57, first slice of #51)
 ---- you are here ----
 v0.7.0  — Theme 2 #14 review-grade renderer (diagnostics JSON, contact
-          sheet, matplotlib legibility; PyVista gate intact)
+          sheet, cutaways, NumPy depth buffer; no PyVista needed)
 v0.8+   — Bambu Connect or whatever real workloads surface
 backlog — pre-slice time/material/overhang analysis; drawing feature
           callouts; hash-pinned CI tooling with pip-audit, zizmor and
