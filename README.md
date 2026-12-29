@@ -62,7 +62,7 @@ with
 ```bash
 cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-identity-regexp '^https://github\.com/JLay2026/partsmith/\.github/workflows/release\.yml@refs/tags/v' \
-  ghcr.io/jlay2026/partsmith:0.7.0
+  ghcr.io/jlay2026/partsmith:0.7.1
 ```
 
 Available tags: <https://github.com/JLay2026/partsmith/pkgs/container/partsmith>.
@@ -81,7 +81,7 @@ sudo chown -R 1000:1000 /srv/partsmith/workspace /srv/partsmith/renders
 ```yaml
 services:
   partsmith:
-    image: ghcr.io/jlay2026/partsmith:0.7.0
+    image: ghcr.io/jlay2026/partsmith:0.7.1
     container_name: partsmith
     restart: unless-stopped
     ports:
@@ -100,7 +100,7 @@ services:
 ```bash
 docker compose up -d
 curl http://127.0.0.1:8123/health
-# {"status":"ok","version":"0.7.0"}
+# {"status":"ok","version":"0.7.1"}
 ```
 
 Then put an authenticating reverse proxy in front of it (see
@@ -113,10 +113,10 @@ docker run -d --name partsmith \
   -p 127.0.0.1:8123:8123 \
   -v /srv/partsmith/workspace:/workspace \
   -v /srv/partsmith/renders:/renders \
-  ghcr.io/jlay2026/partsmith:0.7.0
+  ghcr.io/jlay2026/partsmith:0.7.1
 
 curl http://127.0.0.1:8123/health
-# {"status":"ok","version":"0.7.0"}
+# {"status":"ok","version":"0.7.1"}
 ```
 
 ### Option C — local dev (build from source)
@@ -341,7 +341,7 @@ Two GitHub Actions workflows run on every PR + push to main:
 
   ```bash
   docker run -d --rm -p 127.0.0.1:8123:8123 --name p-test \
-    ghcr.io/jlay2026/partsmith:0.7.0
+    ghcr.io/jlay2026/partsmith:0.7.1
   PARTSMITH_URL=http://127.0.0.1:8123 pytest tests/integration/ -v
   docker stop p-test
   ```

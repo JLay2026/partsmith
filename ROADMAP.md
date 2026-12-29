@@ -4,7 +4,7 @@ Strategic direction for [JLay2026/partsmith](https://github.com/JLay2026/partsmi
 For past releases see [`CHANGELOG.md`](CHANGELOG.md). For tactical work in
 flight see [the issues tracker](https://github.com/JLay2026/partsmith/issues).
 
-**Last updated:** 2026-12-28 (current to v0.7.0. From v0.4.1 to v0.4.5
+**Last updated:** 2026-12-28 (current to v0.7.1. From v0.4.1 to v0.4.5
 every release was a security rebuild or release-process hardening:
 0.4.1 Debian 13 base, 0.4.2 Debian updates at build, 0.4.3 Pillow 13,
 base by digest and signed releases, 0.4.4 Python 3.12, 0.4.5 apt and
@@ -225,6 +225,8 @@ v0.6.0  ✅ reliability — CAD work in a worker process with a time and a
 v0.7.0  ✅ Theme 2 #14 — depth-buffer 3D renderer in NumPy (no PyVista
           needed); partsmith_review: metrics, issues, contact sheet
           with cutaways; W/H labels fixed (#62)
+v0.7.1  ✅ fixes — round parts no longer read as not watertight;
+          volume and area measured to 0.1% (#66)
 ---- you are here ----
 v0.8+   — Bambu Connect or whatever real workloads surface
 backlog — pre-slice time/material/overhang analysis; drawing feature
