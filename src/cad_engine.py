@@ -36,6 +36,35 @@ from .safe_paths import NAME_PATTERN, is_valid_name, safe_join
 # oldest-touched entries first.
 MAX_MODELS = 32
 
+# Largest relative error allowed in a measured volume or area. The kernel's
+# default sets no limit, and was 4% off on trimmed spline faces (#66).
+MEASURE_ERROR = 1e-3
+
+
+def mass_properties(shape: Any) -> tuple[Optional[float], Optional[float], Any]:
+    """Volume (mm3), surface area (mm2) and center of mass of a shape."""
+    try:
+        from OCP.BRepGProp import BRepGProp
+        from OCP.GProp import GProp_GProps
+
+        area = GProp_GProps()
+        BRepGProp.SurfaceProperties_s(shape.wrapped, area, MEASURE_ERROR, False)
+        total = GProp_GProps()
+        solids = shape.solids()  # only these have a volume
+        for solid in solids:
+            one = GProp_GProps()
+            BRepGProp.VolumeProperties_s(solid.wrapped, one, MEASURE_ERROR, False, False)
+            total.Add(one)
+        if solids:
+            c = total.CentreOfMass()
+            center = (c.X(), c.Y(), c.Z())
+        else:
+            c = shape.center()
+            center = (c.X, c.Y, c.Z)
+        return total.Mass(), area.Mass(), center
+    except Exception:  # an odd shape: what build123d says of it, if anything
+        return getattr(shape, "volume", None), getattr(shape, "area", None), None
+
 
 def _user_traceback(exc: BaseException) -> str:
     """Traceback for the caller: frames from their code only.
@@ -72,6 +101,7 @@ class ModelState:
             return out
         try:
             bb = self.shape.bounding_box()
+            volume, area, _ = mass_properties(self.shape)
             out["geometry"] = {
                 "bounding_box": {
                     "min": [round(bb.min.X, 3), round(bb.min.Y, 3), round(bb.min.Z, 3)],
@@ -82,12 +112,8 @@ class ModelState:
                         round(bb.max.Z - bb.min.Z, 3),
                     ],
                 },
-                "volume_mm3": (
-                    round(self.shape.volume, 3) if hasattr(self.shape, "volume") else None
-                ),
-                "surface_area_mm2": (
-                    round(self.shape.area, 3) if hasattr(self.shape, "area") else None
-                ),
+                "volume_mm3": None if volume is None else round(volume, 3),
+                "surface_area_mm2": None if area is None else round(area, 3),
             }
             # v0.3.3 (issue #13): B-rep topology counts. Inner try/except
             # so a count failure on odd geometry never costs us the
@@ -234,6 +260,7 @@ class CADEngine:
         shape = state.shape
         try:
             bb = shape.bounding_box()
+            volume, area, center = mass_properties(shape)
             out: dict[str, Any] = {
                 "bounding_box": {
                     "min": [round(bb.min.X, 3), round(bb.min.Y, 3), round(bb.min.Z, 3)],
@@ -242,16 +269,11 @@ class CADEngine:
                     "depth_mm": round(bb.max.Y - bb.min.Y, 3),
                     "height_mm": round(bb.max.Z - bb.min.Z, 3),
                 },
-                "volume_mm3": round(shape.volume, 3) if hasattr(shape, "volume") else None,
-                "surface_area_mm2": (
-                    round(shape.area, 3) if hasattr(shape, "area") else None
-                ),
+                "volume_mm3": None if volume is None else round(volume, 3),
+                "surface_area_mm2": None if area is None else round(area, 3),
             }
-            try:
-                com = shape.center()
-                out["center_of_mass"] = [round(com.X, 3), round(com.Y, 3), round(com.Z, 3)]
-            except Exception:
-                pass
+            if center is not None:
+                out["center_of_mass"] = [round(c, 3) for c in center]
             try:
                 out["face_count"] = len(shape.faces())
                 out["edge_count"] = len(shape.edges())

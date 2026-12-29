@@ -6,6 +6,22 @@ this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
 
 ## [Unreleased]
 
+### Fixed
+- **Spheres, cones to a point and rounded boxes are no longer called "not
+  watertight"** (#66). Where corners a hair apart became one vertex, they
+  left triangles that are only a line, and the check read their edges as
+  holes. Those triangles are dropped; volume and shape do not change. It
+  also made `partsmith_review` draw such parts as open, with no orange in
+  the cutaways. Exports were not affected.
+- **Volume, area and center of mass are measured to 0.1%** (#66). The
+  kernel's default sets no error limit, and on trimmed spline faces it was
+  up to 4% off (465 cm³ for a 447 cm³ part), with no warning. Ordinary
+  shapes give the same numbers as before. **Versions saved earlier keep the
+  numbers they were saved with**, so a diff against one can show a change in
+  volume that is only the correction.
+- "Not watertight" says which it is: open edges (holes), or edges shared by
+  more than two triangles, usually bodies that only touch.
+
 ## [0.7.0] — 2026-12-28
 
 A part can be reviewed in one call, with a picture that shows what is really

@@ -56,6 +56,11 @@ def to_trimesh(shape: Any) -> Any:
             pass
     if isinstance(mesh, trimesh.Scene):
         mesh = trimesh.util.concatenate(mesh.dump())
+    # At a pole or a cone's tip, corners a hair apart become one vertex and
+    # leave triangles that are only a line. They have no area, but their edges
+    # made a closed mesh look open (#66).
+    a, b, c = mesh.faces.T
+    mesh.update_faces((a != b) & (b != c) & (a != c))
     return mesh
 
 
