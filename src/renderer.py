@@ -3,10 +3,10 @@
 """
 Headless renderer.
 
-3D and 2D views via matplotlib's Agg backend. No Xvfb, no VTK, no
-OSMesa — works in any vanilla container. 3D renders use per-face
-Lambertian shading (computed from mesh.face_normals) so geometry has
-real depth cues; not photorealistic, but readable.
+3D views and the multiview come from ``raster.py``, a depth-buffer
+renderer in NumPy (issue #14). Flat views, sections and drawings are
+matplotlib plots, and matplotlib's Agg backend writes every PNG. No Xvfb,
+no VTK, no OSMesa — works in any vanilla container.
 
 v0.2.6 (issue #8): adds render_section() — 2D cross-section through a
 shape on the XY/XZ/YZ planes at a given offset. Highest-leverage move
@@ -38,12 +38,11 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import trimesh  # noqa: E402
 from matplotlib.collections import PolyCollection  # noqa: E402
-from matplotlib.colors import to_rgb  # noqa: E402
-from mpl_toolkits.mplot3d.art3d import Poly3DCollection  # noqa: E402
 
+from . import raster  # noqa: E402
 from .meshing import to_trimesh  # noqa: E402
 
-# View name -> (elev, azim) for mpl_toolkits.mplot3d.view_init
+# View name -> (elev, azim), in degrees
 VIEW_ANGLES_3D = {
     "front":    (0, -90),
     "back":     (0,  90),
@@ -80,7 +79,7 @@ SECTION_PLANES = {
     "YZ": ([1.0, 0.0, 0.0], 0, (1, 2), "Y (mm)", "Z (mm)", "X"),
 }
 
-# Default 3D look: muted blue-grey body, dark edges, subtle ambient
+# Flat views: muted blue-grey body, dark edges
 DEFAULT_BASE_COLOR = "#9bb0c9"
 DEFAULT_EDGE_COLOR = "#3a4a5e"
 # Fill color for cut material in cross-sections (v0.3.3). Warmer than
@@ -89,84 +88,55 @@ DEFAULT_EDGE_COLOR = "#3a4a5e"
 DEFAULT_SECTION_FILL = "#e0702f"
 # Dimension annotation color for engineering drawings (v0.3.4).
 DEFAULT_DIM_COLOR = "#1a1a1a"
-# Light from upper-right-front; normalized below.
-DEFAULT_LIGHT_DIR = np.array([0.5, -0.3, 0.85])
-DEFAULT_AMBIENT = 0.30  # 30% floor so back-facing tris aren't black
+# X, Y, Z in the axes marker of 3D views.
+AXIS_COLORS = ("#c0392b", "#2e8b57", "#2b6cb0")
 
 
-def _shade_faces(
-    mesh: trimesh.Trimesh,
-    base_color: str = DEFAULT_BASE_COLOR,
-    light_dir: np.ndarray = DEFAULT_LIGHT_DIR,
-    ambient: float = DEFAULT_AMBIENT,
-) -> np.ndarray:
-    """
-    Per-face Lambertian shading.
-
-    Returns an (N, 4) RGBA array suitable for Poly3DCollection's
-    facecolors argument. NaN normals (degenerate faces) fall back to
-    ambient-only color so the renderer doesn't error on bad geometry.
-    """
-    light = light_dir / np.linalg.norm(light_dir)
-    normals = mesh.face_normals
-
-    # Safe dot product — replace NaN normals with zero contribution
-    nan_mask = np.isnan(normals).any(axis=1)
-    safe_normals = np.where(nan_mask[:, None], 0.0, normals)
-    intensity = np.clip(safe_normals @ light, 0.0, 1.0)
-    intensity = ambient + (1.0 - ambient) * intensity
-
-    base_rgb = np.array(to_rgb(base_color))
-    face_rgb = intensity[:, None] * base_rgb[None, :]
-    # Constant alpha; 1.0 looks crisper than the old 0.85
-    alpha = np.full((len(face_rgb), 1), 1.0)
-    return np.hstack([face_rgb, alpha])
-
-
-def _fig_to_png(fig) -> bytes:
+def _fig_to_png(fig, tight: bool = True) -> bytes:
     buf = io.BytesIO()
-    fig.savefig(buf, format="png", bbox_inches="tight", dpi=100)
+    fig.savefig(buf, format="png", bbox_inches="tight" if tight else None, dpi=100)
     plt.close(fig)
     return buf.getvalue()
 
 
-def _draw_3d(ax, mesh: trimesh.Trimesh) -> None:
-    """Add a shaded Poly3DCollection to a 3D axis."""
-    tris = mesh.vertices[mesh.faces]
-    face_colors = _shade_faces(mesh)
-    poly = Poly3DCollection(
-        tris,
-        facecolors=face_colors,
-        edgecolor=DEFAULT_EDGE_COLOR,
-        linewidth=0.15,
+def _paint(fig, mesh: trimesh.Trimesh, view: str, box, scale=None) -> None:
+    """Draw ``view`` into ``box`` (left, bottom, width, height in pixels)."""
+    left, bottom, width, height = box
+    img = raster.render(
+        mesh.vertices, mesh.faces, *VIEW_ANGLES_3D[view], (width, height),
+        scale=scale, closed=bool(mesh.is_volume),
     )
-    ax.add_collection3d(poly)
-    bbox = mesh.bounds
-    ax.set_xlim(bbox[0, 0], bbox[1, 0])
-    ax.set_ylim(bbox[0, 1], bbox[1, 1])
-    ax.set_zlim(bbox[0, 2], bbox[1, 2])
-    try:
-        ax.set_box_aspect((bbox[1] - bbox[0]))
-    except Exception:
-        pass
+    fig.figimage(img[::-1], left, bottom, origin="lower")
+
+
+def _draw_axes_marker(fig, view: str, x: float, y: float, length: float) -> None:
+    """Small X/Y/Z arrows, from pixel (x, y), showing which way is which."""
+    cam = raster.camera(*VIEW_ANGLES_3D[view])
+    for name, color, (dx, dy) in zip("XYZ", AXIS_COLORS, cam[:2].T * length):
+        if np.hypot(dx, dy) < 0.2 * length:
+            continue  # points at the viewer
+        w, h = fig.bbox.size
+        fig.add_artist(plt.Line2D([x / w, (x + dx) / w], [y / h, (y + dy) / h],
+                                  color=color, linewidth=1.6))
+        fig.text((x + 1.35 * dx) / w, (y + 1.35 * dy) / h, name,
+                 color=color, fontsize=8, ha="center", va="center")
 
 
 def render_3d(shape: Any, view: str = "iso", size: tuple[int, int] = (800, 600)) -> bytes:
     """Render a 3D view of a build123d Shape. Returns PNG bytes."""
     mesh = to_trimesh(shape)
-    elev, azim = VIEW_ANGLES_3D.get(view, VIEW_ANGLES_3D["iso"])
+    view = view if view in VIEW_ANGLES_3D else "iso"
+    w, h = size
+    caption = 28
 
-    fig = plt.figure(figsize=(size[0] / 100, size[1] / 100), dpi=100)
-    ax = fig.add_subplot(111, projection="3d")
-
-    _draw_3d(ax, mesh)
-    ax.view_init(elev=elev, azim=azim)
-    ax.set_xlabel("X (mm)")
-    ax.set_ylabel("Y (mm)")
-    ax.set_zlabel("Z (mm)")
-    ax.set_title(f"{view.upper()} view")
-
-    return _fig_to_png(fig)
+    fig = plt.figure(figsize=(w / 100, h / 100), dpi=100)
+    _paint(fig, mesh, view, (0, 0, w, h - caption))
+    dx, dy, dz = np.ptp(mesh.vertices, axis=0)
+    fig.text(0.5, 1 - caption / 2 / h,
+             f"{view.upper()} view    X {dx:.1f}  Y {dy:.1f}  Z {dz:.1f} mm",
+             ha="center", va="center", fontsize=9)
+    _draw_axes_marker(fig, view, 34, 34, 22)
+    return _fig_to_png(fig, tight=False)
 
 
 def _add_size_label(ax, points: np.ndarray) -> None:
@@ -224,39 +194,29 @@ def render_2d(
 
 
 def render_multiview(shape: Any, size: tuple[int, int] = (1200, 900)) -> bytes:
-    """Composite: front + right + top + iso (shaded). Returns PNG bytes."""
+    """Composite: front + right + top at one scale, + iso. Returns PNG bytes."""
     mesh = to_trimesh(shape)
+    dx, dy, dz = np.ptp(mesh.vertices, axis=0)
+    w, h = size[0] // 2, size[1] // 2
+    caption = 26
+    pane = (w, h - caption)
+    scale = min(
+        raster.fit_scale(mesh.vertices, *VIEW_ANGLES_3D[v], pane)
+        for v in ("front", "right", "top")
+    )
+
     fig = plt.figure(figsize=(size[0] / 100, size[1] / 100), dpi=100)
-
-    def _ortho(ax, axes, title, xl, yl):
-        verts2d = mesh.vertices[:, list(axes)]
-        tris = verts2d[mesh.faces]
-        pc = PolyCollection(
-            tris,
-            alpha=0.35,
-            facecolor=DEFAULT_BASE_COLOR,
-            edgecolor=DEFAULT_EDGE_COLOR,
-            linewidth=0.3,
-        )
-        ax.add_collection(pc)
-        ax.set_aspect("equal", adjustable="datalim")
-        ax.autoscale_view()
-        ax.set_xlabel(xl)
-        ax.set_ylabel(yl)
-        ax.set_title(title)
-        ax.grid(True, alpha=0.3, linestyle="--")
-
-    _ortho(fig.add_subplot(2, 2, 1), (0, 2), "Front", "X", "Z")
-    _ortho(fig.add_subplot(2, 2, 2), (1, 2), "Right", "Y", "Z")
-    _ortho(fig.add_subplot(2, 2, 3), (0, 1), "Top",   "X", "Y")
-
-    ax4 = fig.add_subplot(2, 2, 4, projection="3d")
-    _draw_3d(ax4, mesh)
-    ax4.view_init(elev=30, azim=-60)
-    ax4.set_title("Iso (shaded)")
-
-    fig.tight_layout()
-    return _fig_to_png(fig)
+    for view, text, left, bottom, px in (
+        ("front", f"Front    X {dx:.1f}  Z {dz:.1f} mm", 0, h, scale),
+        ("right", f"Right    Y {dy:.1f}  Z {dz:.1f} mm", w, h, scale),
+        ("top", f"Top    X {dx:.1f}  Y {dy:.1f} mm", 0, 0, scale),
+        ("iso", "Iso", w, 0, None),
+    ):
+        _paint(fig, mesh, view, (left, bottom, *pane), px)
+        fig.text((left + w / 2) / size[0], (bottom + h - caption / 2) / size[1], text,
+                 ha="center", va="center", fontsize=9)
+        _draw_axes_marker(fig, view, left + 30, bottom + 30, 18)
+    return _fig_to_png(fig, tight=False)
 
 
 def _fill_section(ax, section_path3d, plot_axes) -> bool:
