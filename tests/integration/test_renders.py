@@ -120,6 +120,41 @@ def test_size_label_is_the_size_of_the_part(partsmith_url):
     _create(partsmith_url, _READ_LABELS, "ci-size-label", req_id=9)
 
 
+# Also runs in the CAD worker, to check the pixels before they are a PNG.
+_CHECK_3D = """from build123d import *
+import numpy as np
+from src import raster
+from src.meshing import to_trimesh
+
+def image(shape, elev, azim, closed=True):
+    m = to_trimesh(shape)
+    return raster.render(m.vertices, m.faces, elev, azim, (400, 300), scale=3, closed=closed)
+
+# The block is nearer than the plate under it, but further than the middle of
+# the plate: sorting whole triangles hides it. 10 x 10 mm at 3 px/mm = 900 px.
+plate = Rot(0, 45, 0) * Box(100, 60, 2)
+block = Pos(25, 0, -15) * Box(10, 10, 10)
+up = raster.LIGHT[2] / np.linalg.norm(raster.LIGHT)
+top = np.round((raster.AMBIENT + (1 - raster.AMBIENT) * up) * raster.BODY * 255)
+found = int((np.abs(image(Compound([plate, block]), 90, -90) - top) <= 1).all(axis=2).sum())
+assert 700 <= found <= 900, found
+
+# A closed cavity can't be seen, so it changes nothing.
+solid = Box(60, 40, 30)
+assert (image(solid, 30, -60) == image(solid - Box(40, 20, 10), 30, -60)).all()
+
+# A surface has no inside: it is drawn from behind too.
+sheet = Plane.XY * Rectangle(50, 20)
+assert (image(sheet, -90, -90, closed=False) < 250).any(axis=2).sum() >= 9000
+result = solid
+"""
+
+
+def test_3d_shows_the_nearest_surface(partsmith_url):
+    assert _initialize(partsmith_url).status_code == 200
+    _create(partsmith_url, _CHECK_3D, "ci-raster", req_id=10)
+
+
 def test_render_multiview(partsmith_url, part):
     png = _render(partsmith_url, "partsmith_render_multiview", {"name": part}, 7)
     w, h = _png_size(png)
