@@ -51,9 +51,19 @@ def analyze_mesh(
     min_dim = float(min(dims))
 
     if not mesh.is_watertight:
-        issues.append(
-            "Model is not watertight (has holes). May print with gaps or fail slicing."
-        )
+        edges = np.sort(mesh.faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
+        uses = np.unique(edges, axis=0, return_counts=True)[1]
+        if (uses == 1).any():
+            issues.append(
+                f"Model is not watertight: {int((uses == 1).sum())} open edges (holes). "
+                "May print with gaps or fail slicing."
+            )
+        else:
+            issues.append(
+                f"Model is not watertight, but has no holes: {int((uses > 2).sum())} edges "
+                "are shared by more than two triangles. Usually two bodies that touch "
+                "along an edge or face: overlap them or separate them."
+            )
     if not mesh.is_volume:
         issues.append("Model does not form a valid closed volume.")
     if min_dim < min_wall_thickness_mm:
