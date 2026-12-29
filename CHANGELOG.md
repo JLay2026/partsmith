@@ -6,6 +6,12 @@ this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
 
 ## [Unreleased]
 
+## [0.7.1] — 2026-12-28
+
+Two wrong answers corrected: round parts called "not watertight", and
+volumes up to 4% off on trimmed spline faces. No settings or dependency
+changes.
+
 ### Fixed
 - **Spheres, cones to a point and rounded boxes are no longer called "not
   watertight"** (#66). Where corners a hair apart became one vertex, they
