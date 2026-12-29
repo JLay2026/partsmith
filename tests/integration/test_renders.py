@@ -86,6 +86,40 @@ def test_render_2d_without_dimensions_differs(partsmith_url, part):
     assert a != b, "with_dimensions had no effect on the render"
 
 
+# Runs inside the server's CAD worker, where the label can be read as text
+# instead of from the pixels of the PNG. A wrong label fails the build.
+_READ_LABELS = """from build123d import *
+from matplotlib.axes import Axes
+from src import renderer
+
+part = Pos(7, 3, 11) * Box(50, 30, 20)
+seen = []
+original = Axes.text
+
+def spy(self, x, y, s, *args, **kwargs):
+    seen.append(s)
+    return original(self, x, y, s, *args, **kwargs)
+
+Axes.text = spy
+try:
+    renderer.render_2d(part, view="front")
+    renderer.render_2d(part, view="left")
+    renderer.render_section(part, plane="XY", at=11)
+finally:
+    Axes.text = original
+labels = [s for s in seen if s.startswith("W: ")]
+want = [f"W: {w}.00 mm\\nH: {h}.00 mm" for w, h in [(50, 20), (30, 20), (50, 30)]]
+assert labels == want, labels
+result = part
+"""
+
+
+def test_size_label_is_the_size_of_the_part(partsmith_url):
+    """Not of the plot, which has a margin around the part."""
+    assert _initialize(partsmith_url).status_code == 200
+    _create(partsmith_url, _READ_LABELS, "ci-size-label", req_id=9)
+
+
 def test_render_multiview(partsmith_url, part):
     png = _render(partsmith_url, "partsmith_render_multiview", {"name": part}, 7)
     w, h = _png_size(png)

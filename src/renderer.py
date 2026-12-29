@@ -169,6 +169,21 @@ def render_3d(shape: Any, view: str = "iso", size: tuple[int, int] = (800, 600))
     return _fig_to_png(fig)
 
 
+def _add_size_label(ax, points: np.ndarray) -> None:
+    """Write the W/H of ``points``, an (N, 2) array in mm, in the corner.
+
+    Measured from the geometry. The axis limits include a margin.
+    """
+    width, height = np.ptp(points, axis=0)
+    ax.text(
+        0.02, 0.98,
+        f"W: {width:.2f} mm\nH: {height:.2f} mm",
+        transform=ax.transAxes,
+        va="top", ha="left",
+        bbox=dict(boxstyle="round", facecolor="white", alpha=0.8),
+    )
+
+
 def render_2d(
     shape: Any,
     view: str = "front",
@@ -203,17 +218,7 @@ def render_2d(
     ax.grid(True, alpha=0.3, linestyle="--")
 
     if with_dimensions:
-        xmin, xmax = ax.get_xlim()
-        ymin, ymax = ax.get_ylim()
-        width = xmax - xmin
-        height = ymax - ymin
-        ax.text(
-            0.02, 0.98,
-            f"W: {width:.2f} mm\nH: {height:.2f} mm",
-            transform=ax.transAxes,
-            va="top", ha="left",
-            bbox=dict(boxstyle="round", facecolor="white", alpha=0.8),
-        )
+        _add_size_label(ax, verts2d)
 
     return _fig_to_png(fig)
 
@@ -403,22 +408,21 @@ def render_section(
     # This avoids trimesh.Path3D.to_planar()'s rotation matrix surprises;
     # axes stay aligned with the user's expectation.
     verts3d = section_path3d.vertices
-    plotted_any = False
+    outline = []
     for entity in section_path3d.entities:
         # entity.points is an index array into vertices
         idx = entity.points
         if len(idx) < 2:
             continue
-        x_data = verts3d[idx, plot_axes[0]]
-        y_data = verts3d[idx, plot_axes[1]]
+        points = verts3d[idx][:, list(plot_axes)]
         ax.plot(
-            x_data, y_data,
+            points[:, 0], points[:, 1],
             color=DEFAULT_EDGE_COLOR,
             linewidth=0.8,
         )
-        plotted_any = True
+        outline.append(points)
 
-    if not plotted_any:
+    if not outline:
         # Should be rare (plane tangent to a single face); handle anyway
         ax.text(
             0.5, 0.5,
@@ -440,18 +444,8 @@ def render_section(
     ax.set_title(f"{plane} cross-section at {normal_name}={at:.2f} mm")
     ax.grid(True, alpha=0.3, linestyle="--")
 
-    if with_dimensions and plotted_any:
-        xmin, xmax = ax.get_xlim()
-        ymin, ymax = ax.get_ylim()
-        width = xmax - xmin
-        height = ymax - ymin
-        ax.text(
-            0.02, 0.98,
-            f"W: {width:.2f} mm\nH: {height:.2f} mm",
-            transform=ax.transAxes,
-            va="top", ha="left",
-            bbox=dict(boxstyle="round", facecolor="white", alpha=0.8),
-        )
+    if with_dimensions and outline:
+        _add_size_label(ax, np.concatenate(outline))
 
     return _fig_to_png(fig)
 
