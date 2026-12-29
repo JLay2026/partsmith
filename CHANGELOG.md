@@ -6,6 +6,13 @@ this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-28
+
+A part can be reviewed in one call, with a picture that shows what is really
+there: 3D views with hidden surfaces removed, and cutaways. No dependency
+changes. **3D renders look different and take longer**, up to about a second
+each; see Changed.
+
 ### Added
 - **`partsmith_review` and `POST /review`: one look at a part before
   printing it** (#14). Returns the printability numbers, the count of

@@ -1,6 +1,6 @@
 # partsmith architecture
 
-**Status:** Current as of v0.6.0, plus the unreleased 3D renderer and review
+**Status:** Current as of v0.7.0
 **Date:** 2026-12-28
 **Related:** [`README.md`](../README.md) (tool and endpoint tables),
 [`SECURITY.md`](../SECURITY.md) (threat model), [`ROADMAP.md`](../ROADMAP.md)

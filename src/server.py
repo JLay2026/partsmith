@@ -74,6 +74,10 @@ v0.5.0:
   `PARTSMITH_ALLOWED_HOSTS`): REST and `/mcp` refuse a Host header that
   is not listed, which closes DNS rebinding against a loopback port.
 
+v0.7.0:
+- `POST /review` (#14, `src/review.py`): metrics, issues and a contact
+  sheet with cutaways in one call. 3D renders come from `src/raster.py`.
+
 v0.6.0:
 - CAD work runs in a worker process with a time and a memory limit
   (`src/cad_host.py`, `src/cad_worker.py`). A job past either is stopped
