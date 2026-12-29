@@ -6,6 +6,28 @@ this project follows semver-ish conventions (see [`ROADMAP.md`](ROADMAP.md)).
 
 ## [Unreleased]
 
+### Changed
+- **3D renders show only what can be seen** (#14). `render_3d`, all four
+  panes of `render_multiview` and the create/load previews come from a new
+  depth-buffer renderer, `src/raster.py`, in NumPy: solid shading, hidden
+  surfaces and lines removed, and lines only at sharp edges and outlines,
+  not around every mesh triangle. Why: matplotlib sorts whole triangles by
+  depth, so it drew some over nearer ones, and the triangle outlines hid
+  the shape. Images are about a quarter of the size (154 KB to 42 KB on a
+  268 mm hood) and take up to about a second instead of 0.2 s. No new
+  dependency.
+- 3D renders have the overall size in the caption and an X/Y/Z marker, in
+  place of the axis box. They are orthographic, and always the full
+  800 x 600 (`render_3d`) or 1200 x 900 (`render_multiview`). The front,
+  right and top panes share one scale.
+
+### Fixed
+- **The W/H label on `render_2d` and `render_section` gives the size of the
+  part** (#62). It gave the width and height of the plot, margins included,
+  so a 50 x 20 mm part read 55 x 22. Why it matters: the label is there to
+  catch a wrong size before printing. `render_drawing`, `measure_model` and
+  exports were never affected.
+
 ## [0.6.0] — 2026-12-28
 
 A build that hangs or runs out of memory no longer takes the server down,
